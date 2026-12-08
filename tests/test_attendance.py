@@ -193,5 +193,15 @@ class ExportReportTests(unittest.TestCase):
         self.assertEqual(float(summary.iloc[0]["Tổng Công"]), 2.0)
 
 
+class RunDailyTests(unittest.TestCase):
+    def test_compute_window(self) -> None:
+        from src.run_daily import compute_window
+
+        y, start, end = compute_window(date(2026, 12, 8), lookback_days=7)
+        self.assertEqual(y, "2026-12-07")
+        self.assertEqual(start, "2026-12-01")
+        self.assertEqual(end, "2026-12-07")
+
+
 if __name__ == "__main__":
     unittest.main()

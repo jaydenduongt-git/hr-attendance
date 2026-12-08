@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.thinhduong.hr-attendance.evening</string>
+  <key>WorkingDirectory</key>
+  <string>/Users/thinhduong/Desktop/intergrated/V1/ai-projects/portfolios/pmk-foods/domains/hr-attendance</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Library/Developer/CommandLineTools/usr/bin/python3</string>
+    <string>-m</string>
+    <string>src.run_daily</string>
+    <string>--phase</string>
+    <string>evening</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>17</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Users/thinhduong/Desktop/intergrated/V1/ai-projects/portfolios/pmk-foods/domains/hr-attendance/logs/launchd_evening.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/thinhduong/Desktop/intergrated/V1/ai-projects/portfolios/pmk-foods/domains/hr-attendance/logs/launchd_evening.err.log</string>
+  <key>RunAtLoad</key>
+  <false/>
+</dict>
+</plist>

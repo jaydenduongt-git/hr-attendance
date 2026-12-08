@@ -11,6 +11,9 @@ Attendance schedule extraction (Gemini OCR), daily Google Sheets review sync, an
 - `src/pic_extract.py` — Weekly schedule image OCR -> `dbo.tbl_weeklyAttendancePicExtract`
 - `src/daily_review.py` — Daily schedule review sync -> Google Sheets (`Sheet1`, `Prelim Review`)
 - `src/reviewed_to_sql.py` — Reviewed schedule sync -> `dbo.tbl_attendanceSchedDailyApproved` + `FINAL` payroll SP
+- `src/export_report.py` — Formatted 3-tab Excel payroll report (`Summary by Employee`, `Detail by Employee`, `Daily Detail`)
+- `src/run_daily.py` — Flexible daily orchestrator (`--phase morning|evening|all`)
+- `ops/launchd/` — macOS `launchd` templates (`08:30` morning, `17:30` evening)
 - `tests/` — Unit tests (`make check`)
 
 ## Setup & Verification
@@ -18,3 +21,10 @@ Attendance schedule extraction (Gemini OCR), daily Google Sheets review sync, an
 1. Copy `.env.example` to `msSQL.env` (or `.env`) and fill in SQL Server, Google Sheets, and Gemini credentials.
 2. Install dependencies from `requirements.txt`.
 3. Run `make check` to execute `ruff`, `py_compile`, and unit tests.
+
+## Daily Schedule (macOS `launchd`)
+
+- `make daily-morning` — runs `pic_extract` (auto-skips unchanged images via `.processed_images.json`) + `daily_review` for yesterday.
+- `make daily-evening` — runs `reviewed_to_sql` over the last 7 days + `FINAL` payroll refresh.
+- `make daily` — runs both phases sequentially.
+- To schedule automatically on macOS, copy `ops/launchd/*.plist` to `~/Library/LaunchAgents/`, create `logs/`, and run `launchctl load ~/Library/LaunchAgents/com.thinhduong.hr-attendance.*.plist` *(ensure `/Library/Developer/CommandLineTools/usr/bin/python3` has Full Disk Access in macOS Privacy & Security)*.

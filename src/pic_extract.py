@@ -598,7 +598,7 @@ def main(argv=None) -> int:
 
     out_csv = Path(os.getenv("OUTPUT_CSV", str(folder.parent / "schedule_extract.csv"))).expanduser()
     raw_dir = Path(os.getenv("RAW_DIR", str(folder.parent / "raw_ai_output"))).expanduser()
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     attempts = int(os.getenv("MAX_ATTEMPTS", "3"))
     pause = float(os.getenv("API_PAUSE_SEC", "2"))
     guard = float(os.getenv("DELETE_GUARD", "0.5"))

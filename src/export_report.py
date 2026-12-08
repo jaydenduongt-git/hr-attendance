@@ -54,25 +54,26 @@ WHERE branch IS NOT NULL
 ORDER BY employeeName, attendanceDate, shiftStartTime
 """
 
-# Palette & reusable styles
-EMP_ROLLUP_FILL = PatternFill("solid", fgColor="D9E1F2")
-NAVY_FILL = PatternFill("solid", fgColor="1F4E78")
-SUBHEADER_FILL = PatternFill("solid", fgColor="D9E1F2")
-ZEBRA_FILL = PatternFill("solid", fgColor="F7F9FC")
-TOTAL_FILL = PatternFill("solid", fgColor="E9EDF4")
+# PMK_THEME (shared with HTML email & pmk_dw_preprod Excel reports)
+EMP_ROLLUP_FILL = PatternFill("solid", fgColor="E8F3EE")
+HEADER_FILL = PatternFill("solid", fgColor="1B4332")
+ZEBRA_FILL = PatternFill("solid", fgColor="E8F3EE")
+TOTAL_FILL = PatternFill("solid", fgColor="F7F8F7")
 WARN_FILL = PatternFill("solid", fgColor="FFF2CC")
 ALERT_FILL = PatternFill("solid", fgColor="FCE4D6")
 
-TITLE_FONT = Font(name="Calibri", size=14, bold=True, color="1F4E78")
-SUBTITLE_FONT = Font(name="Calibri", size=10, italic=True, color="404040")
-HEADER_FONT = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-BODY_FONT = Font(name="Calibri", size=10, color="1A1A1A")
-BOLD_FONT = Font(name="Calibri", size=10, bold=True, color="1A1A1A")
+TITLE_FONT = Font(name="Arial", size=14, bold=True, color="1B4332")
+SUBTITLE_FONT = Font(name="Arial", size=10, italic=True, color="4A5550")
+HEADER_FONT = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+BODY_FONT = Font(name="Arial", size=10, color="1A1A1A")
+BOLD_FONT = Font(name="Arial", size=10, bold=True, color="1A1A1A")
 
-THIN_SIDE = Side(border_style="thin", color="D9E1F2")
-MED_NAVY = Side(border_style="medium", color="1F4E78")
+THIN_SIDE = Side(border_style="thin", color="D1DFD8")
+MED_GREEN = Side(border_style="medium", color="2D6A4F")
+GOLD_SIDE = Side(border_style="medium", color="D4A338")
 CELL_BORDER = Border(left=THIN_SIDE, right=THIN_SIDE, top=THIN_SIDE, bottom=THIN_SIDE)
-TOTAL_BORDER = Border(top=MED_NAVY, bottom=MED_NAVY, left=THIN_SIDE, right=THIN_SIDE)
+HEADER_BORDER = Border(left=THIN_SIDE, right=THIN_SIDE, top=MED_GREEN, bottom=GOLD_SIDE)
+TOTAL_BORDER = Border(top=MED_GREEN, bottom=MED_GREEN, left=THIN_SIDE, right=THIN_SIDE)
 
 TIME_COLS = {"Giờ Ca Bắt Đầu", "Giờ Ca Kết Thúc", "Chấm Lần 1", "Chấm Lần 2", "Chấm Lần 3", "Chấm Lần 4"}
 INT_COLS = {
@@ -181,7 +182,8 @@ def _style_sheet(
     add_totals: bool = False,
     highlight_exceptions: bool = False,
 ) -> None:
-    ws.views.sheetView[0].showGridLines = True
+    ws.views.sheetView[0].showGridLines = False
+    ws.sheet_properties.tabColor = "0A7E5A"
     ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
     ws.page_setup.fitToWidth = 1
     ws.page_setup.fitToHeight = 0
@@ -199,10 +201,10 @@ def _style_sheet(
     ws.row_dimensions[header_row].height = 28
     for col_idx, name in enumerate(headers, start=1):
         cell = ws.cell(row=header_row, column=col_idx, value=name)
-        cell.fill = NAVY_FILL
+        cell.fill = HEADER_FILL
         cell.font = HEADER_FONT
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        cell.border = CELL_BORDER
+        cell.border = HEADER_BORDER
 
     data_start = header_row + 1
     col_map = {name: idx for idx, name in enumerate(headers, start=1)}
@@ -291,7 +293,8 @@ def _style_sheet(
 
 def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, subtitle: str) -> None:
     """Render an outline-grouped sheet: each employee has a SUBTOTAL rollup row above their shift rows."""
-    ws.views.sheetView[0].showGridLines = True
+    ws.views.sheetView[0].showGridLines = False
+    ws.sheet_properties.tabColor = "0A7E5A"
     ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
     ws.page_setup.fitToWidth = 1
     ws.page_setup.fitToHeight = 0
@@ -310,10 +313,10 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
     ws.row_dimensions[header_row].height = 28
     for col_idx, name in enumerate(headers, start=1):
         cell = ws.cell(row=header_row, column=col_idx, value=name)
-        cell.fill = NAVY_FILL
+        cell.fill = HEADER_FILL
         cell.font = HEADER_FONT
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        cell.border = CELL_BORDER
+        cell.border = HEADER_BORDER
 
     sum_cols = {
         "Vào Trễ",

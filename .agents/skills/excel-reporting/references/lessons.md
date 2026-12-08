@@ -1,16 +1,17 @@
-# Excel Reporting Lessons & Executive Color Palette
+# Excel Reporting Lessons & `PMK_THEME` Palette
 
-## Cell-Coloring Design Rules (Visual Hierarchy & Readability)
-1. **Restrained 3-Tier Structural Hierarchy:**
-   - **Table Header:** `#1F4E78` (Deep Navy) with `#FFFFFF` bold text.
-   - **Entity Rollup / Group Header:** `#D9E1F2` (Soft Steel Blue) with `#1A1A1A` bold text and medium `#1F4E78` top/bottom borders.
-   - **Grand Total Row:** `#E9EDF4` (Cool Mist) with `#1A1A1A` bold text and medium `#1F4E78` top/bottom borders.
-   - **Alternating Data Rows (Zebra):** `#F7F9FC` (Ultra-Light Tint) vs `#FFFFFF` with `#D9E1F2` thin borders so eyes track wide rows effortlessly.
-2. **Semantic Status Fills (Always Pastel + Dark `#1A1A1A` Text for WCAG Contrast):**
-   - **OK / On-Target / Positive:** `#E2EFDA` (Soft Sage Green)
+## Shared Email & Excel Palette (`PMK_THEME`)
+1. **Structural Hierarchy (`Arial` font, `showGridLines = False`):**
+   - **Title & Subtitle:** `#1B4332` (Dark Green) bold title; `#4A5550` (Muted Slate) italic subtitle.
+   - **Table Header:** `#1B4332` (Dark Green) with `#FFFFFF` bold text, `#2D6A4F` border, and `#D4A338` (Gold) bottom accent.
+   - **Sub-banner / Tab Color:** `#0A7E5A` (Primary Green).
+   - **Entity Rollup / Group Header & Zebra:** `#E8F3EE` (Pale Green) with `#1B4332`/`#2D6A4F` borders.
+   - **Grand Total Row:** `#F7F8F7` (Neutral Light) with `#1A1A1A` bold text and medium `#2D6A4F` top/bottom borders.
+   - **Data Borders:** `#D1DFD8` (thin). Never use gold (`#D4A338`) as a background for white text.
+2. **Semantic Status Fills (Always Pastel + Dark `#1A1A1A` Text):**
+   - **Ready / OK:** `#E2EFDA` (Soft Sage Green)
    - **Warning / Late / Attention:** `#FFF2CC` (Warm Cream Amber)
-   - **Exception / Error / Missing:** `#FCE4D6` (Soft Coral Peach)
-   - Never color entire columns with saturated primaries; highlight only the specific status/metric cell or exception row so anomalies pop immediately.
+   - **Blocked / Exception / Missing:** `#FCE4D6` (Soft Coral Peach)
 
 ## Data & Formula Lessons
 - **ID-Only Grouping (`PMK00163` case):** Grouping by `(employeeNum, employeeName)` split one employee into two summary rows because of a dot typo (`T.T Le Trinh` vs `T.T. Le Trinh`). Always normalize and group strictly by canonical ID.

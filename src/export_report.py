@@ -71,6 +71,7 @@ ORDER BY employeeName, attendanceDate, shiftStartTime
 HEADER_FILL = PatternFill("solid", fgColor="1B4332")
 GOLD_FILL = PatternFill("solid", fgColor="D4A338")
 WHITE_FILL = PatternFill("solid", fgColor="FFFFFF")
+ZEBRA_FILL = PatternFill("solid", fgColor="F5F8F6")
 TOTAL_FILL = PatternFill("solid", fgColor="FFFFFF")
 
 TITLE_FONT = Font(name="Arial", size=14, bold=True, color="1B4332")
@@ -89,17 +90,18 @@ WARN_TEXT_FONT = Font(name="Arial", size=10, bold=True, color="92400E")
 ALERT_TEXT_FONT = Font(name="Arial", size=10, bold=True, color="9B1C1C")
 
 H_LIGHT = Side(border_style="thin", color="D1DFD8")
+V_DOTTED = Side(border_style="dotted", color="D1DFD8")
 MED_GREEN = Side(border_style="medium", color="1B4332")
 THIN_GREEN = Side(border_style="thin", color="1B4332")
 DOUBLE_GREEN = Side(border_style="double", color="1B4332")
 GOLD_MED = Side(border_style="medium", color="D4A338")
 GOLD_THIN = Side(border_style="thin", color="D4A338")
 
-# Clean horizontal-only data rules (no vertical ink clutter); emerald + gold structural anchors
-CELL_BORDER = Border(bottom=H_LIGHT)
-HEADER_BORDER = Border(top=MED_GREEN, bottom=GOLD_MED)
-ROLLUP_BORDER = Border(top=MED_GREEN, bottom=GOLD_THIN)
-TOTAL_BORDER = Border(top=THIN_GREEN, bottom=DOUBLE_GREEN)
+# Clean horizontal rules + subtle dotted vertical column dividers; emerald + gold anchors
+CELL_BORDER = Border(left=V_DOTTED, right=V_DOTTED, bottom=H_LIGHT)
+HEADER_BORDER = Border(left=V_DOTTED, right=V_DOTTED, top=MED_GREEN, bottom=GOLD_MED)
+ROLLUP_BORDER = Border(left=V_DOTTED, right=V_DOTTED, top=MED_GREEN, bottom=GOLD_THIN)
+TOTAL_BORDER = Border(left=V_DOTTED, right=V_DOTTED, top=THIN_GREEN, bottom=DOUBLE_GREEN)
 KPI_TOP_BORDER = Border(top=MED_GREEN, bottom=H_LIGHT)
 KPI_BOT_BORDER = Border(bottom=GOLD_THIN)
 
@@ -314,6 +316,7 @@ def _style_sheet(
     for r_offset, (_, row) in enumerate(df.iterrows()):
         r_idx = data_start + r_offset
         ws.row_dimensions[r_idx].height = 24
+        row_fill = ZEBRA_FILL if r_offset % 2 == 1 else WHITE_FILL
 
         is_exc = False
         if highlight_exceptions and "Trạng Thái Chấm Công" in row:
@@ -322,7 +325,7 @@ def _style_sheet(
         for col_idx, col_name in enumerate(headers, start=1):
             val = _cell_value(row[col_name])
             cell = ws.cell(row=r_idx, column=col_idx, value=val)
-            cell.fill = WHITE_FILL
+            cell.fill = row_fill
             cell.font = ALERT_TEXT_FONT if is_exc else BODY_FONT
             cell.border = CELL_BORDER
 
@@ -648,15 +651,16 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
                     cell.font = ALERT_TEXT_FONT if exc_cnt else OK_TEXT_FONT
 
             curr_row = detail_start
-            for _, row in grp.iterrows():
+            for r_offset, (_, row) in enumerate(grp.iterrows()):
                 ws.row_dimensions[curr_row].height = 23
                 ws.row_dimensions[curr_row].outlineLevel = 1
                 is_exc = row["Trạng Thái Chấm Công"] not in NORMAL_PUNCH_FLAGS
+                row_fill = ZEBRA_FILL if r_offset % 2 == 1 else WHITE_FILL
 
                 for col_idx, col_name in enumerate(headers, start=1):
                     val = _cell_value(row[col_name])
                     cell = ws.cell(row=curr_row, column=col_idx, value=val)
-                    cell.fill = WHITE_FILL
+                    cell.fill = row_fill
                     cell.font = ALERT_TEXT_FONT if is_exc else BODY_FONT
                     cell.border = CELL_BORDER
 

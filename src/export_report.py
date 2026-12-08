@@ -295,10 +295,10 @@ def _style_sheet(
     ws["B2"] = subtitle
     ws["B2"].font = SUBTITLE_FONT
     ws["B2"].alignment = Alignment(horizontal="left", vertical="center")
-    ws.row_dimensions[1].height = 28
-    ws.row_dimensions[2].height = 20
+    ws.row_dimensions[1].height = 32
+    ws.row_dimensions[2].height = 22
     ws.row_dimensions[3].height = 10
-    _attach_logo(ws, size_px=46)
+    _attach_logo(ws, size_px=76)
 
     header_row = 4
     headers = list(df.columns)
@@ -405,18 +405,18 @@ def _build_dashboard_sheet(ws, summary_df: pd.DataFrame, detail_df: pd.DataFrame
     ws["B1"] = f"PMK FOODS — ATTENDANCE & PAYROLL DASHBOARD ({start_date} to {end_date})"
     ws["B1"].font = HERO_FONT
     ws["B1"].alignment = Alignment(horizontal="left", vertical="center")
-    ws.row_dimensions[1].height = 32
+    ws.row_dimensions[1].height = 38
 
     ws.merge_cells("B2:J2")
     ws["B2"] = f"Source: dbo.tbl_AttendancePayrollFinal | Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')} | Use filters & outline toggles on tabs below"
     ws["B2"].font = HERO_SUB_FONT
     ws["B2"].alignment = Alignment(horizontal="left", vertical="center")
-    ws.row_dimensions[2].height = 20
+    ws.row_dimensions[2].height = 24
 
     for r in (1, 2):
         for c in range(1, 11):
             ws.cell(row=r, column=c).fill = HEADER_FILL
-    _attach_logo(ws, size_px=56)
+    _attach_logo(ws, size_px=76)
     ws.row_dimensions[3].height = 4
     for c in range(1, 11):
         ws.cell(row=3, column=c).fill = GOLD_FILL
@@ -589,10 +589,10 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
     ws["B2"] = f"{subtitle} | Tip: Use Excel outline buttons [1] / [2] (top-left) to collapse/expand employee details"
     ws["B2"].font = SUBTITLE_FONT
     ws["B2"].alignment = Alignment(horizontal="left", vertical="center")
-    ws.row_dimensions[1].height = 28
-    ws.row_dimensions[2].height = 20
+    ws.row_dimensions[1].height = 32
+    ws.row_dimensions[2].height = 22
     ws.row_dimensions[3].height = 10
-    _attach_logo(ws, size_px=46)
+    _attach_logo(ws, size_px=76)
 
     header_row = 4
     headers = list(detail_df.columns)

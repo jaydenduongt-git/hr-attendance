@@ -64,8 +64,8 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Populates dayOfWeek (Monday-anchored 1900-01-01, independent of @@DATEFIRST) and uses LEFT JOIN NHANVIEN
-# so unmapped nicknames still surface in Review for human correction.
+# Uses LEFT JOIN NHANVIEN so unmapped nicknames still surface in Review for human correction.
+# Note: dayOfWeek is a computed column in SQL Server, so it is omitted from INSERT.
 INSERT_SQL = """
 WITH CTE_Base AS (
     SELECT
@@ -73,15 +73,6 @@ WITH CTE_Base AS (
         TRIM(ISNULL(nv.TenNhanVien, a.employeeNickName)) AS employeeName,
         TRIM(a.employeeNickName) AS employeeNickName,
         CAST(a.attendanceDate AS DATE) AS attendanceDate,
-        CASE (DATEDIFF(DAY, '1900-01-01', CAST(a.attendanceDate AS DATE)) % 7 + 7) % 7
-            WHEN 0 THEN N'Thứ 2'
-            WHEN 1 THEN N'Thứ 3'
-            WHEN 2 THEN N'Thứ 4'
-            WHEN 3 THEN N'Thứ 5'
-            WHEN 4 THEN N'Thứ 6'
-            WHEN 5 THEN N'Thứ 7'
-            WHEN 6 THEN N'Chủ Nhật'
-        END AS dayOfWeek,
         TRIM(a.shiftAssigned) AS shiftAssigned,
         CAST(b.GioVaoLamViec AS TIME) AS shiftStartTime,
         CAST(b.GioKetThucLamViec AS TIME) AS shiftEndTime,
@@ -136,7 +127,6 @@ CTE_Flags AS (
         employeeName,
         employeeNickName,
         attendanceDate,
-        dayOfWeek,
         shiftAssigned,
         shiftStartTime,
         shiftEndTime,
@@ -155,7 +145,6 @@ INSERT INTO dbo.tbl_attendanceSchedDailyReview
     employeeName,
     employeeNickName,
     attendanceDate,
-    dayOfWeek,
     shiftAssigned,
     shiftStartTime,
     shiftEndTime,
@@ -166,7 +155,6 @@ SELECT
     employeeName,
     employeeNickName,
     attendanceDate,
-    dayOfWeek,
     shiftAssigned,
     shiftStartTime,
     shiftEndTime,

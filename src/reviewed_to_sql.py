@@ -358,10 +358,6 @@ def build_sql(stage: str, allow_soft_delete: bool) -> str:
     IF @lockResult < 0 THROW 51001, 'Could not obtain attendance synchronization lock.', 1;
 
     SELECT s.employeeNum, s.employeeName, s.employeeNickName, CAST(s.attendanceDate AS DATE) AS attendanceDate,
-           CASE (DATEDIFF(DAY, '1900-01-01', CAST(s.attendanceDate AS DATE)) % 7 + 7) % 7
-               WHEN 0 THEN N'Thứ 2' WHEN 1 THEN N'Thứ 3' WHEN 2 THEN N'Thứ 4' WHEN 3 THEN N'Thứ 5'
-               WHEN 4 THEN N'Thứ 6' WHEN 5 THEN N'Thứ 7' WHEN 6 THEN N'Chủ Nhật'
-           END AS dayOfWeek,
            s.shiftAssigned, s.allowCheckInEarly, s.allowCheckOutLate,
            s.approvedBy, s.ReviewedBy, s.notes,
            CAST(b.GioVaoLamViec AS TIME) AS GioVaoLamViec,
@@ -385,17 +381,17 @@ def build_sql(stage: str, allow_soft_delete: bool) -> str:
 
     UPDATE t
        SET t.employeeName = s.employeeName, t.employeeNickName = s.employeeNickName,
-           t.dayOfWeek = s.dayOfWeek, t.shiftStartTime = s.GioVaoLamViec, t.shiftEndTime = s.GioKetThucLamViec,
+           t.shiftStartTime = s.GioVaoLamViec, t.shiftEndTime = s.GioKetThucLamViec,
            t.allowCheckInEarly = s.allowCheckInEarly, t.allowCheckOutLate = s.allowCheckOutLate,
            t.approvedBy = s.approvedBy, t.ReviewedBy = s.ReviewedBy, t.notes = s.notes, t.IsDeleted = 0
     FROM {TARGET} AS t JOIN #src AS s ON {same_row}
-    WHERE ISNULL(t.IsDeleted, 0) <> 0 OR t.dayOfWeek IS NULL OR {' OR '.join(differs)};
+    WHERE ISNULL(t.IsDeleted, 0) <> 0 OR {' OR '.join(differs)};
     SET @updated = @@ROWCOUNT;
 
     INSERT INTO {TARGET}
-        (employeeNum, employeeName, employeeNickName, dayOfWeek, shiftStartTime, shiftEndTime,
+        (employeeNum, employeeName, employeeNickName, shiftStartTime, shiftEndTime,
          allowCheckInEarly, allowCheckOutLate, attendanceDate, shiftAssigned, approvedBy, ReviewedBy, notes, IsDeleted)
-    SELECT s.employeeNum, s.employeeName, s.employeeNickName, s.dayOfWeek, s.GioVaoLamViec, s.GioKetThucLamViec,
+    SELECT s.employeeNum, s.employeeName, s.employeeNickName, s.GioVaoLamViec, s.GioKetThucLamViec,
            s.allowCheckInEarly, s.allowCheckOutLate, s.attendanceDate, s.shiftAssigned, s.approvedBy, s.ReviewedBy, s.notes, 0
     FROM #src AS s
     WHERE NOT EXISTS (SELECT 1 FROM {TARGET} AS t WITH (UPDLOCK, HOLDLOCK) WHERE {same_row});

@@ -67,39 +67,41 @@ WHERE branch IS NOT NULL
 ORDER BY employeeName, attendanceDate, shiftStartTime
 """
 
-# PMK_THEME — High-contrast, clean white cells, signature emerald/gold gridlines
+# PMK_THEME — Editorial high-contrast, pure white data cells, Tufte horizontal rules + emerald/gold accents
 HEADER_FILL = PatternFill("solid", fgColor="1B4332")
 GOLD_FILL = PatternFill("solid", fgColor="D4A338")
 WHITE_FILL = PatternFill("solid", fgColor="FFFFFF")
-TOTAL_FILL = PatternFill("solid", fgColor="F7F8F7")
+TOTAL_FILL = PatternFill("solid", fgColor="FFFFFF")
 
 TITLE_FONT = Font(name="Arial", size=14, bold=True, color="1B4332")
-HERO_FONT = Font(name="Arial", size=16, bold=True, color="FFFFFF")
-HERO_SUB_FONT = Font(name="Arial", size=10, italic=True, color="FFFFFF")
-KPI_LABEL_FONT = Font(name="Arial", size=9, bold=True, color="2D3748")
+HERO_FONT = Font(name="Arial", size=15, bold=True, color="FFFFFF")
+HERO_SUB_FONT = Font(name="Arial", size=9, italic=True, color="FFFFFF")
+KPI_LABEL_FONT = Font(name="Arial", size=8, bold=True, color="4A5550")
 KPI_VAL_FONT = Font(name="Arial", size=18, bold=True, color="1B4332")
 LINK_FONT = Font(name="Arial", size=10, bold=True, color="1B4332", underline="single")
-SUBTITLE_FONT = Font(name="Arial", size=10, italic=True, color="2D3748")
+SUBTITLE_FONT = Font(name="Arial", size=9, italic=True, color="4A5550")
 HEADER_FONT = Font(name="Arial", size=10, bold=True, color="FFFFFF")
 BODY_FONT = Font(name="Arial", size=10, color="000000")
 BOLD_FONT = Font(name="Arial", size=10, bold=True, color="000000")
+ROLLUP_FONT = Font(name="Arial", size=10, bold=True, color="1B4332")
 OK_TEXT_FONT = Font(name="Arial", size=10, bold=True, color="1B4332")
 WARN_TEXT_FONT = Font(name="Arial", size=10, bold=True, color="92400E")
 ALERT_TEXT_FONT = Font(name="Arial", size=10, bold=True, color="9B1C1C")
 
-H_THIN = Side(border_style="thin", color="94A89B")
-V_DOTTED = Side(border_style="dotted", color="CBD5CE")
+H_LIGHT = Side(border_style="thin", color="D1DFD8")
 MED_GREEN = Side(border_style="medium", color="1B4332")
 THIN_GREEN = Side(border_style="thin", color="1B4332")
 DOUBLE_GREEN = Side(border_style="double", color="1B4332")
 GOLD_MED = Side(border_style="medium", color="D4A338")
 GOLD_THIN = Side(border_style="thin", color="D4A338")
 
-# Signature financial grid: crisp horizontal lines + subtle dotted vertical dividers
-CELL_BORDER = Border(left=V_DOTTED, right=V_DOTTED, top=H_THIN, bottom=H_THIN)
-HEADER_BORDER = Border(left=V_DOTTED, right=V_DOTTED, top=MED_GREEN, bottom=GOLD_MED)
-ROLLUP_BORDER = Border(left=V_DOTTED, right=V_DOTTED, top=MED_GREEN, bottom=GOLD_THIN)
-TOTAL_BORDER = Border(left=V_DOTTED, right=V_DOTTED, top=THIN_GREEN, bottom=DOUBLE_GREEN)
+# Clean horizontal-only data rules (no vertical ink clutter); emerald + gold structural anchors
+CELL_BORDER = Border(bottom=H_LIGHT)
+HEADER_BORDER = Border(top=MED_GREEN, bottom=GOLD_MED)
+ROLLUP_BORDER = Border(top=MED_GREEN, bottom=GOLD_THIN)
+TOTAL_BORDER = Border(top=THIN_GREEN, bottom=DOUBLE_GREEN)
+KPI_TOP_BORDER = Border(top=MED_GREEN, bottom=H_LIGHT)
+KPI_BOT_BORDER = Border(bottom=GOLD_THIN)
 
 TIME_COLS = {"Giờ Ca Bắt Đầu", "Giờ Ca Kết Thúc", "Chấm Lần 1", "Chấm Lần 2", "Chấm Lần 3", "Chấm Lần 4"}
 INT_COLS = {
@@ -287,15 +289,18 @@ def _style_sheet(
 
     ws["B1"] = title
     ws["B1"].font = TITLE_FONT
+    ws["B1"].alignment = Alignment(horizontal="left", vertical="center")
     ws["B2"] = subtitle
     ws["B2"].font = SUBTITLE_FONT
-    ws.row_dimensions[1].height = 24
+    ws["B2"].alignment = Alignment(horizontal="left", vertical="center")
+    ws.row_dimensions[1].height = 28
     ws.row_dimensions[2].height = 20
-    _attach_logo(ws, size_px=50)
+    ws.row_dimensions[3].height = 10
+    _attach_logo(ws, size_px=46)
 
     header_row = 4
     headers = list(df.columns)
-    ws.row_dimensions[header_row].height = 28
+    ws.row_dimensions[header_row].height = 34
     for col_idx, name in enumerate(headers, start=1):
         cell = ws.cell(row=header_row, column=col_idx, value=name)
         cell.fill = HEADER_FILL
@@ -308,7 +313,7 @@ def _style_sheet(
 
     for r_offset, (_, row) in enumerate(df.iterrows()):
         r_idx = data_start + r_offset
-        ws.row_dimensions[r_idx].height = 20
+        ws.row_dimensions[r_idx].height = 24
 
         is_exc = False
         if highlight_exceptions and "Trạng Thái Chấm Công" in row:
@@ -328,42 +333,42 @@ def _style_sheet(
                 cell.number_format = "hh:mm"
                 cell.alignment = Alignment(horizontal="center", vertical="center")
             elif col_name in DEC_COLS:
-                cell.number_format = "#,##0.00"
-                cell.alignment = Alignment(horizontal="right", vertical="center")
+                cell.number_format = '#,##0.00;(#,##0.00);"-"'
+                cell.alignment = Alignment(horizontal="right", vertical="center", indent=1)
             elif col_name in INT_COLS:
-                cell.number_format = "#,##0"
-                cell.alignment = Alignment(horizontal="right", vertical="center")
+                cell.number_format = '#,##0;(#,##0);"-"'
+                cell.alignment = Alignment(horizontal="right", vertical="center", indent=1)
                 if col_name == "Vào Trễ" and isinstance(val, (int, float)) and val > 0 and not is_exc:
                     cell.font = WARN_TEXT_FONT
                 if col_name == "Số Ca Bất Thường" and isinstance(val, (int, float)) and val > 0:
                     cell.font = ALERT_TEXT_FONT
             else:
-                cell.alignment = Alignment(horizontal="left", vertical="center")
+                cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
 
     data_end = data_start + len(df) - 1
     if add_totals and not df.empty:
         tot_row = data_end + 1
-        ws.row_dimensions[tot_row].height = 22
+        ws.row_dimensions[tot_row].height = 28
         for col_idx, col_name in enumerate(headers, start=1):
             col_letter = get_column_letter(col_idx)
             cell = ws.cell(row=tot_row, column=col_idx)
             cell.fill = TOTAL_FILL
-            cell.font = BOLD_FONT
+            cell.font = ROLLUP_FONT
             cell.border = TOTAL_BORDER
             if col_idx == 1:
                 cell.value = "TOTAL"
-                cell.alignment = Alignment(horizontal="left", vertical="center")
+                cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
             elif col_name == "Tên Nhân Viên":
                 cell.value = f'=COUNTA({col_letter}{data_start}:{col_letter}{data_end}) & " NV"'
-                cell.alignment = Alignment(horizontal="left", vertical="center")
+                cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
             elif col_name in DEC_COLS:
                 cell.value = f"=SUM({col_letter}{data_start}:{col_letter}{data_end})"
-                cell.number_format = "#,##0.00"
-                cell.alignment = Alignment(horizontal="right", vertical="center")
+                cell.number_format = '#,##0.00;(#,##0.00);"-"'
+                cell.alignment = Alignment(horizontal="right", vertical="center", indent=1)
             elif col_name in INT_COLS:
                 cell.value = f"=SUM({col_letter}{data_start}:{col_letter}{data_end})"
-                cell.number_format = "#,##0"
-                cell.alignment = Alignment(horizontal="right", vertical="center")
+                cell.number_format = '#,##0;(#,##0);"-"'
+                cell.alignment = Alignment(horizontal="right", vertical="center", indent=1)
 
     last_col_letter = get_column_letter(len(headers))
     ws.auto_filter.ref = f"A{header_row}:{last_col_letter}{max(header_row, data_end)}"
@@ -457,9 +462,9 @@ def _build_dashboard_sheet(ws, summary_df: pd.DataFrame, detail_df: pd.DataFrame
         val_cell.alignment = Alignment(horizontal="center", vertical="center")
         for col_ltr in (c1, c2):
             ws[f"{col_ltr}6"].fill = WHITE_FILL
-            ws[f"{col_ltr}6"].border = CELL_BORDER
+            ws[f"{col_ltr}6"].border = KPI_TOP_BORDER
             ws[f"{col_ltr}7"].fill = WHITE_FILL
-            ws[f"{col_ltr}7"].border = ROLLUP_BORDER
+            ws[f"{col_ltr}7"].border = KPI_BOT_BORDER
 
     # Branch Breakdown table (rows 9+)
     ws["A9"] = "BRANCH PERFORMANCE (LIVE FORMULAS)"
@@ -577,15 +582,18 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
 
     ws["B1"] = title
     ws["B1"].font = TITLE_FONT
+    ws["B1"].alignment = Alignment(horizontal="left", vertical="center")
     ws["B2"] = f"{subtitle} | Tip: Use Excel outline buttons [1] / [2] (top-left) to collapse/expand employee details"
     ws["B2"].font = SUBTITLE_FONT
-    ws.row_dimensions[1].height = 24
+    ws["B2"].alignment = Alignment(horizontal="left", vertical="center")
+    ws.row_dimensions[1].height = 28
     ws.row_dimensions[2].height = 20
-    _attach_logo(ws, size_px=50)
+    ws.row_dimensions[3].height = 10
+    _attach_logo(ws, size_px=46)
 
     header_row = 4
     headers = list(detail_df.columns)
-    ws.row_dimensions[header_row].height = 28
+    ws.row_dimensions[header_row].height = 34
     for col_idx, name in enumerate(headers, start=1):
         cell = ws.cell(row=header_row, column=col_idx, value=name)
         cell.fill = HEADER_FILL
@@ -616,47 +624,32 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
             first_row = grp.iloc[0]
             emp_name = first_row["Tên Nhân Viên"]
 
-            ws.row_dimensions[rollup_row].height = 22
+            ws.row_dimensions[rollup_row].height = 26
             for col_idx, col_name in enumerate(headers, start=1):
                 col_letter = get_column_letter(col_idx)
                 cell = ws.cell(row=rollup_row, column=col_idx)
                 cell.fill = WHITE_FILL
-                cell.font = BOLD_FONT
+                cell.font = ROLLUP_FONT
                 cell.border = ROLLUP_BORDER
                 if col_name == "Ngày Làm":
                     cell.value = f"{len(grp)} shifts"
                     cell.alignment = Alignment(horizontal="center", vertical="center")
-                elif col_name == "Chi Nhánh":
-                    cell.value = _cell_value(first_row["Chi Nhánh"])
-                    cell.alignment = Alignment(horizontal="left", vertical="center")
-                elif col_name == "Mã Chấm Công":
-                    cell.value = _cell_value(first_row["Mã Chấm Công"])
-                    cell.alignment = Alignment(horizontal="left", vertical="center")
-                elif col_name == "Mã Nhân Viên":
-                    cell.value = _cell_value(emp_num)
-                    cell.alignment = Alignment(horizontal="left", vertical="center")
-                elif col_name == "Tên Nhân Viên":
-                    cell.value = _cell_value(emp_name)
-                    cell.alignment = Alignment(horizontal="left", vertical="center")
-                elif col_name == "Phòng Ban":
-                    cell.value = _cell_value(first_row["Phòng Ban"])
-                    cell.alignment = Alignment(horizontal="left", vertical="center")
-                elif col_name == "Chức Vụ":
-                    cell.value = _cell_value(first_row["Chức Vụ"])
-                    cell.alignment = Alignment(horizontal="left", vertical="center")
+                elif col_name in ("Chi Nhánh", "Mã Chấm Công", "Mã Nhân Viên", "Tên Nhân Viên", "Phòng Ban", "Chức Vụ"):
+                    cell.value = _cell_value(emp_num if col_name == "Mã Nhân Viên" else (emp_name if col_name == "Tên Nhân Viên" else first_row[col_name]))
+                    cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
                 elif col_name in sum_cols:
                     cell.value = f"=SUBTOTAL(9,{col_letter}{detail_start}:{col_letter}{detail_end})"
-                    cell.number_format = "#,##0.00" if col_name in DEC_COLS else "#,##0"
-                    cell.alignment = Alignment(horizontal="right", vertical="center")
+                    cell.number_format = '#,##0.00;(#,##0.00);"-"' if col_name in DEC_COLS else '#,##0;(#,##0);"-"'
+                    cell.alignment = Alignment(horizontal="right", vertical="center", indent=1)
                 elif col_name == "Trạng Thái Chấm Công":
                     exc_cnt = int((~grp["Trạng Thái Chấm Công"].isin(NORMAL_PUNCH_FLAGS)).sum())
                     cell.value = f"{exc_cnt} exception(s)" if exc_cnt else "OK"
-                    cell.alignment = Alignment(horizontal="left", vertical="center")
+                    cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
                     cell.font = ALERT_TEXT_FONT if exc_cnt else OK_TEXT_FONT
 
             curr_row = detail_start
             for _, row in grp.iterrows():
-                ws.row_dimensions[curr_row].height = 19
+                ws.row_dimensions[curr_row].height = 23
                 ws.row_dimensions[curr_row].outlineLevel = 1
                 is_exc = row["Trạng Thái Chấm Công"] not in NORMAL_PUNCH_FLAGS
 
@@ -674,33 +667,33 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
                         cell.number_format = "hh:mm"
                         cell.alignment = Alignment(horizontal="center", vertical="center")
                     elif col_name in DEC_COLS:
-                        cell.number_format = "#,##0.00"
-                        cell.alignment = Alignment(horizontal="right", vertical="center")
+                        cell.number_format = '#,##0.00;(#,##0.00);"-"'
+                        cell.alignment = Alignment(horizontal="right", vertical="center", indent=1)
                     elif col_name in INT_COLS:
-                        cell.number_format = "#,##0"
-                        cell.alignment = Alignment(horizontal="right", vertical="center")
+                        cell.number_format = '#,##0;(#,##0);"-"'
+                        cell.alignment = Alignment(horizontal="right", vertical="center", indent=1)
                         if col_name == "Vào Trễ" and isinstance(val, (int, float)) and val > 0 and not is_exc:
                             cell.font = WARN_TEXT_FONT
                     else:
-                        cell.alignment = Alignment(horizontal="left", vertical="center")
+                        cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
                 curr_row += 1
 
         last_data_row = curr_row - 1
         tot_row = curr_row
-        ws.row_dimensions[tot_row].height = 22
+        ws.row_dimensions[tot_row].height = 28
         for col_idx, col_name in enumerate(headers, start=1):
             col_letter = get_column_letter(col_idx)
             cell = ws.cell(row=tot_row, column=col_idx)
             cell.fill = TOTAL_FILL
-            cell.font = BOLD_FONT
+            cell.font = ROLLUP_FONT
             cell.border = TOTAL_BORDER
             if col_idx == 1:
                 cell.value = "GRAND TOTAL"
-                cell.alignment = Alignment(horizontal="left", vertical="center")
+                cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
             elif col_name in sum_cols:
                 cell.value = f"=SUBTOTAL(9,{col_letter}{first_data_row}:{col_letter}{last_data_row})"
-                cell.number_format = "#,##0.00" if col_name in DEC_COLS else "#,##0"
-                cell.alignment = Alignment(horizontal="right", vertical="center")
+                cell.number_format = '#,##0.00;(#,##0.00);"-"' if col_name in DEC_COLS else '#,##0;(#,##0);"-"'
+                cell.alignment = Alignment(horizontal="right", vertical="center", indent=1)
 
     ws.freeze_panes = f"A{header_row + 1}"
     for col_idx, col_name in enumerate(headers, start=1):

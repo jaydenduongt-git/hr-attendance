@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+.env.*
+msSQL.env
+!.env.example
+*.json
+!.agents/agents/roles.json
+logs/
+*.log
+*.lock
+*.csv
+*.xlsx
+raw_ai_output/

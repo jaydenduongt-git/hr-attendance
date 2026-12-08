@@ -1,0 +1,11 @@
+google-genai>=1.0.0
+gspread>=6.0.0
+openpyxl>=3.1.0
+pandas>=2.2.0
+Pillow>=10.0.0
+psycopg2-binary>=2.9.9
+pydantic>=2.7.0
+pymssql>=2.3.0
+python-dotenv>=1.0.1
+requests>=2.31.0
+SQLAlchemy>=2.0.29

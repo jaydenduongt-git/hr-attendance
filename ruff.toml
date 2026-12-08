@@ -1,0 +1,10 @@
+line-length = 120
+target-version = "py311"
+include = ["src/*.py", "tests/*.py"]
+
+[lint]
+select = ["E", "F", "B", "I", "S"]
+ignore = ["E501", "S101"]
+
+[lint.isort]
+force-sort-within-sections = true

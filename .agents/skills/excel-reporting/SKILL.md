@@ -9,22 +9,21 @@ Use this skill whenever generating or updating formatted `.xlsx` workbooks from 
 
 ## Workflow
 
-1. **Three-Tab Architecture:** Include (a) `Summary` (1 row per entity, period column first, dynamic `=SUM(...)` / `=COUNTA(...)` `TOTAL` row), (b) `Detail Rollup` (per-entity bold rollup row using `=SUBTOTAL(9, ...)` above `outlineLevel=1` collapsible detail rows + `GRAND TOTAL` `=SUBTOTAL(9, ...)`), and (c) `Daily/Flat Detail` (filterable table without subtotals).
-2. **Group by Immutable ID Only:** Normalize and group rollups by canonical ID (e.g., `employeeNum`), never `(ID, Name)`, so punctuation or spacing variants in names never split one entity into multiple rows.
-3. **Explicit Units & Period Context:** Put the period (`Ngày Làm` / date range) in `Summary`, convert minute totals to hours (`/ 60.0`, rounded to 2 decimals) when requested, and label headers unambiguously.
-4. **Artistic Cell Coloring & `PMK_THEME` Hierarchy (`openpyxl`):** Leverage the shared email/Excel brand palette (`PMK_THEME`, see `references/lessons.md`) with `Arial` typography and `showGridLines = False`:
-   - **Structure:** Dark Green Header (`#1B4332` + `#FFFFFF` bold text, `#2D6A4F`/`#D4A338` accent border), Pale Green Group Rollup/Zebra (`#E8F3EE`), Neutral Grand Total (`#F7F8F7`), Primary Green tab/sub-banner (`#0A7E5A`), thin `#D1DFD8` cell borders, muted `#4A5550` subtitles. Never use gold (`#D4A338`) behind white text.
-   - **Semantic Status Fills (pastel + `#1A1A1A` text):** Ready/OK (`#E2EFDA`), Warning/Late (`#FFF2CC`), Blocked/Exception (`#FCE4D6`).
-   - **Layout & Formats:** `freeze_panes`, `auto_filter`, `yyyy-mm-dd` / `hh:mm` / `#,##0` / `#,##0.00`, auto-fitted widths, and landscape `fitToWidth = 1`.
-5. **Parity & Filter Gate:** Reconcile `SQL` ↔ `Summary` ↔ `Detail` row counts and totals after export, and report any rows excluded by `WHERE ... IS NOT NULL` filters. Add unit tests verifying sheet names, `SUBTOTAL`, and `outlineLevel`.
+1. **Multi-Tab Template Order:** `Summary` (1 row per entity, period column first, dynamic `=SUM(...)`/`=COUNTA(...)` `TOTAL`), `Detail Rollup` (per-entity bold `=SUBTOTAL(9, ...)` row above `outlineLevel=1` collapsible details + `GRAND TOTAL` `=SUBTOTAL(9, ...)`), `Daily Detail` (flat filterable table), `Action Items` (owner-assigned prioritized table), and `Dashboard` (at the end, with live KPIs & charts).
+2. **Group by Immutable ID Only:** Normalize and group rollups by canonical ID (e.g., `employeeNum`), never `(ID, Name)`, so punctuation/spacing variants never split one entity into duplicate rows.
+3. **Explicit Units & Period Context:** Put the period (`Ngày Làm`) first in `Summary`, convert minute totals to hours (`/ 60.0`, rounded to 2 decimals) when requested, and label headers unambiguously.
+4. **Canonical `PMK_THEME` Editorial Template (`openpyxl`):** See `references/lessons.md` for exact hex/borders:
+   - **Masthead & Logo:** `Arial` font, `showGridLines = False`, `76x76` px logo in `A1` (`32pt`/`22pt`/`10pt` spacer), title/subtitle in `B1:B2`.
+   - **Gridlines & Contrast:** `#1B4332` header (`#FFFFFF` bold, `#D4A338` gold bottom), crisp `#FFFFFF` / `#F5F8F6` light zebra rows (`24pt` height, `indent=1`), `#D1DFD8` horizontal + `dotted` vertical dividers, `double` `#1B4332` total underline, dash-zeros (`#,##0.00;(#,##0.00);"-"`), and bold text accents (`#1B4332` OK, `#92400E` late/warn, `#9B1C1C` exception/high) without heavy cell shading.
+5. **Parity & Filter Gate:** Reconcile `SQL` ↔ `Summary` ↔ `Detail` counts and totals after export, report any `WHERE ... IS NOT NULL` exclusions, and add unit tests verifying tabs, `SUBTOTAL`, logos, and `outlineLevel`.
 
 ## Boundaries
 
-Do not fabricate unverified totals, silently drop `NULL` filter rows without reporting them, or commit generated `.xlsx` artifacts containing sensitive business data unless explicitly requested.
+Do not fabricate totals, silently drop `NULL` rows without reporting them, or commit `.xlsx` artifacts unless requested.
 
 ## Completion
 
-Report output `.xlsx` path, tab structure, exact row/total parity counts, any filtered/exception rows, and unit test results.
+Report output `.xlsx` path, tab structure, exact row/total parity counts, filtered/exception rows, and unit test results.
 
 ## Handoff
 
@@ -36,4 +35,4 @@ Record verified Excel formatting or parity edge cases in `references/lessons.md`
 
 ## Evidence Rule
 
-- Cite only observed SQL/Excel counts, sheet names, and post-edit test output.
+- Never assume unverified state; cite only observed SQL/Excel counts, sheet names, and post-edit test output.

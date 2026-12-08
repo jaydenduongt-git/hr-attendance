@@ -11,7 +11,6 @@ import sys
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, DoughnutChart, Reference
 from openpyxl.drawing.image import Image as XLImage
-from openpyxl.formatting.rule import DataBarRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 import pandas as pd
@@ -68,34 +67,39 @@ WHERE branch IS NOT NULL
 ORDER BY employeeName, attendanceDate, shiftStartTime
 """
 
-# PMK_THEME (shared with HTML email & pmk_dw_preprod Excel reports)
-EMP_ROLLUP_FILL = PatternFill("solid", fgColor="E8F3EE")
+# PMK_THEME — High-contrast, clean white cells, signature emerald/gold gridlines
 HEADER_FILL = PatternFill("solid", fgColor="1B4332")
-SUB_BANNER_FILL = PatternFill("solid", fgColor="0A7E5A")
 GOLD_FILL = PatternFill("solid", fgColor="D4A338")
-ZEBRA_FILL = PatternFill("solid", fgColor="E8F3EE")
+WHITE_FILL = PatternFill("solid", fgColor="FFFFFF")
 TOTAL_FILL = PatternFill("solid", fgColor="F7F8F7")
-WARN_FILL = PatternFill("solid", fgColor="FFF2CC")
-ALERT_FILL = PatternFill("solid", fgColor="FCE4D6")
-OK_FILL = PatternFill("solid", fgColor="E2EFDA")
 
 TITLE_FONT = Font(name="Arial", size=14, bold=True, color="1B4332")
 HERO_FONT = Font(name="Arial", size=16, bold=True, color="FFFFFF")
-HERO_SUB_FONT = Font(name="Arial", size=10, italic=True, color="E8F3EE")
-KPI_LABEL_FONT = Font(name="Arial", size=9, bold=True, color="4A5550")
+HERO_SUB_FONT = Font(name="Arial", size=10, italic=True, color="FFFFFF")
+KPI_LABEL_FONT = Font(name="Arial", size=9, bold=True, color="2D3748")
 KPI_VAL_FONT = Font(name="Arial", size=18, bold=True, color="1B4332")
-LINK_FONT = Font(name="Arial", size=10, bold=True, color="0A7E5A", underline="single")
-SUBTITLE_FONT = Font(name="Arial", size=10, italic=True, color="4A5550")
+LINK_FONT = Font(name="Arial", size=10, bold=True, color="1B4332", underline="single")
+SUBTITLE_FONT = Font(name="Arial", size=10, italic=True, color="2D3748")
 HEADER_FONT = Font(name="Arial", size=10, bold=True, color="FFFFFF")
-BODY_FONT = Font(name="Arial", size=10, color="1A1A1A")
-BOLD_FONT = Font(name="Arial", size=10, bold=True, color="1A1A1A")
+BODY_FONT = Font(name="Arial", size=10, color="000000")
+BOLD_FONT = Font(name="Arial", size=10, bold=True, color="000000")
+OK_TEXT_FONT = Font(name="Arial", size=10, bold=True, color="1B4332")
+WARN_TEXT_FONT = Font(name="Arial", size=10, bold=True, color="92400E")
+ALERT_TEXT_FONT = Font(name="Arial", size=10, bold=True, color="9B1C1C")
 
-THIN_SIDE = Side(border_style="thin", color="D1DFD8")
-MED_GREEN = Side(border_style="medium", color="2D6A4F")
-GOLD_SIDE = Side(border_style="medium", color="D4A338")
-CELL_BORDER = Border(left=THIN_SIDE, right=THIN_SIDE, top=THIN_SIDE, bottom=THIN_SIDE)
-HEADER_BORDER = Border(left=THIN_SIDE, right=THIN_SIDE, top=MED_GREEN, bottom=GOLD_SIDE)
-TOTAL_BORDER = Border(top=MED_GREEN, bottom=MED_GREEN, left=THIN_SIDE, right=THIN_SIDE)
+H_THIN = Side(border_style="thin", color="94A89B")
+V_DOTTED = Side(border_style="dotted", color="CBD5CE")
+MED_GREEN = Side(border_style="medium", color="1B4332")
+THIN_GREEN = Side(border_style="thin", color="1B4332")
+DOUBLE_GREEN = Side(border_style="double", color="1B4332")
+GOLD_MED = Side(border_style="medium", color="D4A338")
+GOLD_THIN = Side(border_style="thin", color="D4A338")
+
+# Signature financial grid: crisp horizontal lines + subtle dotted vertical dividers
+CELL_BORDER = Border(left=V_DOTTED, right=V_DOTTED, top=H_THIN, bottom=H_THIN)
+HEADER_BORDER = Border(left=V_DOTTED, right=V_DOTTED, top=MED_GREEN, bottom=GOLD_MED)
+ROLLUP_BORDER = Border(left=V_DOTTED, right=V_DOTTED, top=MED_GREEN, bottom=GOLD_THIN)
+TOTAL_BORDER = Border(left=V_DOTTED, right=V_DOTTED, top=THIN_GREEN, bottom=DOUBLE_GREEN)
 
 TIME_COLS = {"Giờ Ca Bắt Đầu", "Giờ Ca Kết Thúc", "Chấm Lần 1", "Chấm Lần 2", "Chấm Lần 3", "Chấm Lần 4"}
 INT_COLS = {
@@ -305,7 +309,6 @@ def _style_sheet(
     for r_offset, (_, row) in enumerate(df.iterrows()):
         r_idx = data_start + r_offset
         ws.row_dimensions[r_idx].height = 20
-        row_fill = ZEBRA_FILL if r_offset % 2 == 1 else PatternFill(fill_type=None)
 
         is_exc = False
         if highlight_exceptions and "Trạng Thái Chấm Công" in row:
@@ -314,13 +317,9 @@ def _style_sheet(
         for col_idx, col_name in enumerate(headers, start=1):
             val = _cell_value(row[col_name])
             cell = ws.cell(row=r_idx, column=col_idx, value=val)
-            cell.font = BODY_FONT
+            cell.fill = WHITE_FILL
+            cell.font = ALERT_TEXT_FONT if is_exc else BODY_FONT
             cell.border = CELL_BORDER
-
-            if is_exc:
-                cell.fill = ALERT_FILL
-            elif row_fill.fill_type:
-                cell.fill = row_fill
 
             if col_name == "Ngày Làm" and val is not None:
                 cell.number_format = "yyyy-mm-dd"
@@ -335,9 +334,9 @@ def _style_sheet(
                 cell.number_format = "#,##0"
                 cell.alignment = Alignment(horizontal="right", vertical="center")
                 if col_name == "Vào Trễ" and isinstance(val, (int, float)) and val > 0 and not is_exc:
-                    cell.fill = WARN_FILL
+                    cell.font = WARN_TEXT_FONT
                 if col_name == "Số Ca Bất Thường" and isinstance(val, (int, float)) and val > 0:
-                    cell.fill = ALERT_FILL
+                    cell.font = ALERT_TEXT_FONT
             else:
                 cell.alignment = Alignment(horizontal="left", vertical="center")
 
@@ -382,15 +381,6 @@ def _style_sheet(
         ws.column_dimensions[get_column_letter(col_map["Tên Nhân Viên"])].width = max(
             ws.column_dimensions[get_column_letter(col_map["Tên Nhân Viên"])].width, 24
         )
-
-    if not df.empty:
-        for col_name, bar_color in (("Tổng Công", "0A7E5A"), ("Tổng Giờ Làm", "1B4332"), ("Tổng Giờ OT", "D4A338")):
-            if col_name in col_map:
-                col_ltr = get_column_letter(col_map[col_name])
-                ws.conditional_formatting.add(
-                    f"{col_ltr}{data_start}:{col_ltr}{data_end}",
-                    DataBarRule(start_type="min", end_type="max", color=bar_color, showValue=True),
-                )
 
 
 def _build_dashboard_sheet(ws, summary_df: pd.DataFrame, detail_df: pd.DataFrame, start_date: str, end_date: str) -> None:
@@ -445,15 +435,15 @@ def _build_dashboard_sheet(ws, summary_df: pd.DataFrame, detail_df: pd.DataFrame
     emp_count = len(summary_df)
     sum_end = 4 + max(emp_count, 1)
     kpis = [
-        ("A", "B", "TOTAL EMPLOYEES", f"=COUNTA('Summary by Employee'!B5:B{sum_end})", "#,##0", OK_FILL),
-        ("C", "D", "TOTAL SHIFTS", f"=SUM('Summary by Employee'!H5:H{sum_end})", "#,##0", EMP_ROLLUP_FILL),
-        ("E", "F", "TOTAL MAN-DAYS (CÔNG)", f"=SUM('Summary by Employee'!I5:I{sum_end})", "#,##0.00", EMP_ROLLUP_FILL),
-        ("G", "H", "TOTAL WORKED HOURS", f"=SUM('Summary by Employee'!J5:J{sum_end})", "#,##0.00", OK_FILL),
-        ("I", "J", "CLEAN PUNCH RATE", f"=IFERROR(1-(SUM('Summary by Employee'!P5:P{sum_end})/SUM('Summary by Employee'!H5:H{sum_end})),1)", "0.0%", WARN_FILL),
+        ("A", "B", "TOTAL EMPLOYEES", f"=COUNTA('Summary by Employee'!B5:B{sum_end})", "#,##0"),
+        ("C", "D", "TOTAL SHIFTS", f"=SUM('Summary by Employee'!H5:H{sum_end})", "#,##0"),
+        ("E", "F", "TOTAL MAN-DAYS (CÔNG)", f"=SUM('Summary by Employee'!I5:I{sum_end})", "#,##0.00"),
+        ("G", "H", "TOTAL WORKED HOURS", f"=SUM('Summary by Employee'!J5:J{sum_end})", "#,##0.00"),
+        ("I", "J", "CLEAN PUNCH RATE", f"=IFERROR(1-(SUM('Summary by Employee'!P5:P{sum_end})/SUM('Summary by Employee'!H5:H{sum_end})),1)", "0.0%"),
     ]
     ws.row_dimensions[6].height = 18
     ws.row_dimensions[7].height = 30
-    for c1, c2, lbl, formula, num_fmt, fill in kpis:
+    for c1, c2, lbl, formula, num_fmt in kpis:
         ws.merge_cells(f"{c1}6:{c2}6")
         ws.merge_cells(f"{c1}7:{c2}7")
         top = ws[f"{c1}6"]
@@ -466,10 +456,10 @@ def _build_dashboard_sheet(ws, summary_df: pd.DataFrame, detail_df: pd.DataFrame
         val_cell.number_format = num_fmt
         val_cell.alignment = Alignment(horizontal="center", vertical="center")
         for col_ltr in (c1, c2):
-            ws[f"{col_ltr}6"].fill = TOTAL_FILL
+            ws[f"{col_ltr}6"].fill = WHITE_FILL
             ws[f"{col_ltr}6"].border = CELL_BORDER
-            ws[f"{col_ltr}7"].fill = fill
-            ws[f"{col_ltr}7"].border = TOTAL_BORDER
+            ws[f"{col_ltr}7"].fill = WHITE_FILL
+            ws[f"{col_ltr}7"].border = ROLLUP_BORDER
 
     # Branch Breakdown table (rows 9+)
     ws["A9"] = "BRANCH PERFORMANCE (LIVE FORMULAS)"
@@ -499,10 +489,9 @@ def _build_dashboard_sheet(ws, summary_df: pd.DataFrame, detail_df: pd.DataFrame
         ]
         for idx, v in enumerate(vals, start=1):
             cell = ws.cell(row=r, column=idx, value=v)
+            cell.fill = WHITE_FILL
             cell.font = BODY_FONT
             cell.border = CELL_BORDER
-            if offset % 2 == 1:
-                cell.fill = ZEBRA_FILL
             if idx == 1:
                 cell.font = BOLD_FONT
                 cell.alignment = Alignment(horizontal="center", vertical="center")
@@ -533,18 +522,18 @@ def _build_dashboard_sheet(ws, summary_df: pd.DataFrame, detail_df: pd.DataFrame
         r = 11 + offset
         c1 = ws.cell(row=r, column=9, value=st)
         c2 = ws.cell(row=r, column=10, value=f'=COUNTIF(\'Daily Detail\'!V5:V{det_end}, I{r})')
-        c1.font = BODY_FONT
-        c2.font = BODY_FONT
+        c1.fill = WHITE_FILL
+        c2.fill = WHITE_FILL
         c1.border = CELL_BORDER
         c2.border = CELL_BORDER
         c2.number_format = "#,##0"
         c2.alignment = Alignment(horizontal="right", vertical="center")
         if st not in NORMAL_PUNCH_FLAGS:
-            c1.fill = ALERT_FILL
-            c2.fill = ALERT_FILL
+            c1.font = ALERT_TEXT_FONT
+            c2.font = ALERT_TEXT_FONT
         else:
-            c1.fill = OK_FILL
-            c2.fill = OK_FILL
+            c1.font = OK_TEXT_FONT
+            c2.font = OK_TEXT_FONT
 
     # Native Excel Charts
     if branches:
@@ -631,9 +620,9 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
             for col_idx, col_name in enumerate(headers, start=1):
                 col_letter = get_column_letter(col_idx)
                 cell = ws.cell(row=rollup_row, column=col_idx)
-                cell.fill = EMP_ROLLUP_FILL
+                cell.fill = WHITE_FILL
                 cell.font = BOLD_FONT
-                cell.border = TOTAL_BORDER
+                cell.border = ROLLUP_BORDER
                 if col_name == "Ngày Làm":
                     cell.value = f"{len(grp)} shifts"
                     cell.alignment = Alignment(horizontal="center", vertical="center")
@@ -663,25 +652,20 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
                     exc_cnt = int((~grp["Trạng Thái Chấm Công"].isin(NORMAL_PUNCH_FLAGS)).sum())
                     cell.value = f"{exc_cnt} exception(s)" if exc_cnt else "OK"
                     cell.alignment = Alignment(horizontal="left", vertical="center")
-                    if exc_cnt:
-                        cell.fill = ALERT_FILL
+                    cell.font = ALERT_TEXT_FONT if exc_cnt else OK_TEXT_FONT
 
             curr_row = detail_start
-            for r_offset, (_, row) in enumerate(grp.iterrows()):
+            for _, row in grp.iterrows():
                 ws.row_dimensions[curr_row].height = 19
                 ws.row_dimensions[curr_row].outlineLevel = 1
                 is_exc = row["Trạng Thái Chấm Công"] not in NORMAL_PUNCH_FLAGS
-                row_fill = ZEBRA_FILL if r_offset % 2 == 1 else PatternFill(fill_type=None)
 
                 for col_idx, col_name in enumerate(headers, start=1):
                     val = _cell_value(row[col_name])
                     cell = ws.cell(row=curr_row, column=col_idx, value=val)
-                    cell.font = BODY_FONT
+                    cell.fill = WHITE_FILL
+                    cell.font = ALERT_TEXT_FONT if is_exc else BODY_FONT
                     cell.border = CELL_BORDER
-                    if is_exc:
-                        cell.fill = ALERT_FILL
-                    elif row_fill.fill_type:
-                        cell.fill = row_fill
 
                     if col_name == "Ngày Làm" and val is not None:
                         cell.number_format = "yyyy-mm-dd"
@@ -696,7 +680,7 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
                         cell.number_format = "#,##0"
                         cell.alignment = Alignment(horizontal="right", vertical="center")
                         if col_name == "Vào Trễ" and isinstance(val, (int, float)) and val > 0 and not is_exc:
-                            cell.fill = WARN_FILL
+                            cell.font = WARN_TEXT_FONT
                     else:
                         cell.alignment = Alignment(horizontal="left", vertical="center")
                 curr_row += 1
@@ -733,16 +717,13 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
 
 
 def _style_action_items_sheet(ws, action_df: pd.DataFrame, *, title: str, subtitle: str) -> None:
-    """Render the prioritized Action Items sheet with semantic Priority fills."""
+    """Render the prioritized Action Items sheet with high-contrast Priority text on white cells."""
     _style_sheet(ws, action_df, title=title, subtitle=subtitle, add_totals=False, highlight_exceptions=False)
     for r_offset, (_, row) in enumerate(action_df.iterrows()):
         p_cell = ws.cell(row=5 + r_offset, column=1)
+        p_cell.fill = WHITE_FILL
         p_cell.alignment = Alignment(horizontal="center", vertical="center")
-        p_cell.font = BOLD_FONT
-        if row["Priority"] == "HIGH":
-            p_cell.fill = ALERT_FILL
-        else:
-            p_cell.fill = WARN_FILL
+        p_cell.font = ALERT_TEXT_FONT if row["Priority"] == "HIGH" else WARN_TEXT_FONT
     ws.column_dimensions["F"].width = 40
     ws.column_dimensions["G"].width = 48
     ws.column_dimensions["H"].width = 22

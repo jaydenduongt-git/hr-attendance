@@ -402,7 +402,7 @@ def _build_dashboard_sheet(ws, summary_df: pd.DataFrame, detail_df: pd.DataFrame
 
     # Hero banner (rows 1-2) + gold accent bar (row 3)
     ws.merge_cells("B1:J1")
-    ws["B1"] = f"PMK FOODS — ATTENDANCE & PAYROLL DASHBOARD ({start_date} to {end_date})"
+    ws["B1"] = f"Phú Minh Khang — ATTENDANCE & PAYROLL DASHBOARD ({start_date} to {end_date})"
     ws["B1"].font = HERO_FONT
     ws["B1"].alignment = Alignment(horizontal="left", vertical="center")
     ws.row_dimensions[1].height = 38
@@ -746,7 +746,7 @@ def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, en
     _style_sheet(
         summary_ws,
         summary_df,
-        title="PMK FOODS — ATTENDANCE & PAYROLL SUMMARY",
+        title="Phú Minh Khang — ATTENDANCE & PAYROLL SUMMARY",
         subtitle=subtitle,
         add_totals=True,
         highlight_exceptions=False,
@@ -754,13 +754,13 @@ def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, en
     _style_employee_rollup_sheet(
         rollup_ws,
         detail_df,
-        title="PMK FOODS — EMPLOYEE DETAIL & ROLLUP",
+        title="Phú Minh Khang — EMPLOYEE DETAIL & ROLLUP",
         subtitle=subtitle,
     )
     _style_sheet(
         detail_ws,
         detail_df,
-        title="PMK FOODS — DAILY ATTENDANCE DETAIL",
+        title="Phú Minh Khang — DAILY ATTENDANCE DETAIL",
         subtitle=subtitle,
         add_totals=False,
         highlight_exceptions=True,
@@ -768,7 +768,7 @@ def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, en
     _style_action_items_sheet(
         action_ws,
         action_df,
-        title="PMK FOODS — ACTIONABLE PAYROLL & OPS ITEMS",
+        title="Phú Minh Khang — ACTIONABLE PAYROLL & OPS ITEMS",
         subtitle=subtitle,
     )
 

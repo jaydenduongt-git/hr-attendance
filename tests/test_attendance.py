@@ -95,5 +95,52 @@ class ReviewedToSqlParsingTests(unittest.TestCase):
         self.assertEqual(len(problems), 2)
 
 
+class ExportReportTests(unittest.TestCase):
+    def test_export_workbook_builds_summary_and_detail_sheets(self) -> None:
+        from datetime import time
+        from pathlib import Path
+        import tempfile
+
+        from openpyxl import load_workbook
+        import pandas as pd
+
+        from src.export_report import export_workbook
+
+        df = pd.DataFrame(
+            [
+                {
+                    "Ngày Làm": date(2026, 11, 1),
+                    "Chi Nhánh": "CN1",
+                    "Mã Chấm Công": "101",
+                    "Mã Nhân Viên": "PMK001",
+                    "Tên Nhân Viên": "Nguyen Van A",
+                    "Phòng Ban": "KHO",
+                    "Chức Vụ": "NV",
+                    "Ca": "CN1_SH_CA1",
+                    "Giờ Ca Bắt Đầu": time(8, 0),
+                    "Giờ Ca Kết Thúc": time(17, 0),
+                    "Chấm Lần 1": time(8, 5),
+                    "Chấm Lần 2": time(17, 0),
+                    "Chấm Lần 3": None,
+                    "Chấm Lần 4": None,
+                    "Vào Trễ": 5,
+                    "Ra Sớm": 0,
+                    "Tổng Số Phút Làm": 480,
+                    "Tổng Số Phút OT": 0,
+                    "Tổng Số Phút - Ca Ngày": 480,
+                    "Tổng Số Phút - Ca Đêm": 0,
+                    "Công": 1.0,
+                    "Trạng Thái Chấm Công": "Paired Punches",
+                }
+            ]
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            out = export_workbook(df, Path(tmp) / "out.xlsx", "2026-11-01", "2026-11-30")
+            wb = load_workbook(out)
+            self.assertEqual(wb.sheetnames, ["Summary by Employee", "Daily Detail"])
+            self.assertEqual(wb["Summary by Employee"]["A6"].value, "TOTAL")
+            self.assertEqual(wb["Daily Detail"]["D5"].value, "PMK001")
+
+
 if __name__ == "__main__":
     unittest.main()

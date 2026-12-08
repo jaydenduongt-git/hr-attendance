@@ -1,7 +1,7 @@
 PYTHON ?= python3
 RUFF ?= $(shell command -v ruff 2>/dev/null || echo ../data-platform/ingestion/pmk_dw_preprod/.venv/bin/ruff)
 
-.PHONY: lint test check sync-skills
+.PHONY: lint test check sync-skills export-november
 
 lint:
 	"$(RUFF)" check --config ruff.toml src tests
@@ -11,6 +11,9 @@ test:
 	"$(PYTHON)" -m unittest discover -s tests -v
 
 check: lint test
+
+export-november:
+	"$(PYTHON)" -m src.export_report 2026-11-01 2026-11-30 -o attendance_payroll_2026-11.xlsx
 
 sync-skills:
 	"$(PYTHON)" "../../../../scripts/sync_skills.py" --dest .agents/skills --skills project-discovery python-engineering sql-engineering safe-database-change data-pipeline-analysis contract-and-integration-testing

@@ -11,7 +11,7 @@ Use this skill for Python implementation and review. First discover the reposito
 
 1. Read project instructions and inspect the target module, its callers, adjacent tests, and current diff. Preserve unrelated user changes.
 2. Confirm the intended behavior and public contracts: inputs, outputs, exceptions, side effects, compatibility, and performance expectations.
-3. Make the smallest complete change that matches existing project patterns. Keep functions small and single-purpose with shallow nesting (prefer early returns), avoid duplicated logic or dead code, handle boundary and failure cases explicitly, and use types/docstrings where they improve the contract.
+3. Make the smallest complete change that matches existing project patterns (no untracked `TODO`/`shortcut:` hacks). Keep functions small and single-purpose with shallow nesting (prefer early returns), avoid duplicated logic or dead code, handle boundary and failure cases explicitly, and use types/docstrings where they improve the contract.
 4. Write efficient Python: avoid N+1 database/API loops (prefer batched queries, bulk upserts, and `set`/`dict` lookups over $O(n^2)$ scans), and stream or chunk large datasets instead of loading unbounded collections into memory.
 5. Protect secrets and untrusted input. Parameterize database queries, validate external data at boundaries, use timeouts for network/process calls, and avoid silently swallowing errors.
 6. Use suitable numeric types for the domain: preserve exactness for money and quantities when required; do not introduce lossy float conversions into precise calculations.
@@ -32,4 +32,8 @@ Return a compact handoff to the orchestrator when another capability is needed: 
 ## Learning
 
 For non-routine work, search this skill's `references/lessons.md` only for a relevant edge case. Add one concise, verified lesson only when it would change future decisions; keep project-specific facts in the project adapter. Do not record secrets, personal data, transient state, or guesses. Promote repeated lessons into this skill and prune stale or duplicate notes.
+
+## Evidence Rule
+
+- Never assume or guess unverified state, schemas, or results; cite only observed evidence.
 

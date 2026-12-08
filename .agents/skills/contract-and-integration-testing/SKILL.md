@@ -15,8 +15,8 @@ Use this skill when building or auditing test suites across Python, SQL, and dbt
    - **Contract & replay tests:** Idempotent double-runs, schema-drift handling, and source-to-mart reconciliation.
 2. **Eliminate false passes & fixture drift:**
    - Never rely on vacuous assertions (tests that pass on empty tables/mocks without exercising real branches).
-   - Test both happy paths and failure/boundary cases (malformed inputs, nulls, `0` rows, timeouts).
-3. **Verify with live proof:** Run the full lint + unit + integration/dbt suite after the final edit and report exact counts (passed, failed, skipped—and why skipped).
+   - Test both happy paths and failure/boundary cases (malformed inputs, nulls, `0` rows, punctuation/name variants, timeouts) against live-shaped schemas.
+3. **Verify with live proof & latency budget:** Run the full lint + unit + integration/dbt suite after the final edit, check for test runtime regressions, and report exact counts (passed, failed, skipped—and why skipped).
 
 ## Hard Boundaries
 

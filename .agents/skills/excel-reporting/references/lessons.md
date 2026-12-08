@@ -4,7 +4,7 @@
 1. **Tab Order & Colors:** `Summary by Employee` -> `Detail by Employee` -> `Daily Detail` -> `Action Items` (`#0A7E5A` tab) -> `Dashboard` (`#1B4332` tab, placed at the end).
 2. **Masthead & Logo:**
    - `showGridLines = False`, `Arial` typography throughout.
-   - `76x76` px brand logo anchored at `A1` with `Row 1 = 32pt`, `Row 2 = 22pt`, `Row 3 = 10pt` (`Dashboard` banner: `Row 1 = 38pt`, `Row 2 = 24pt`, `Row 3 = 4pt` `#D4A338` gold bar). Title (`Phú Minh Khang — <Report Title>`) & subtitle start in `B1:B2`.
+   - `76x76` px brand logo anchored at `A1` with `Row 1 = 32pt`, `Row 2 = 22pt`, `Row 3 = 10pt` (`Dashboard` banner: `Row 1 = 38pt`, `Row 2 = 24pt`, `Row 3 = 4pt` `#D4A338` gold bar). Title (`PHÚ MINH KHANG — <Report Title>`) & subtitle start in `B1:B2`.
 3. **High-Contrast Gridlines & Alternating Rows:**
    - **Header (`34pt`):** `#1B4332` fill, `#FFFFFF` bold `10pt` text, `medium` `#1B4332` top + `medium` `#D4A338` gold bottom + `dotted` `#D1DFD8` vertical dividers.
    - **Data Rows (`24pt`, `23pt` collapsed details):** Alternating `#FFFFFF` / `#F5F8F6` light sage tint, `#000000` text, `indent=1` left/right padding, `thin` `#D1DFD8` horizontal bottom + `dotted` `#D1DFD8` vertical dividers.

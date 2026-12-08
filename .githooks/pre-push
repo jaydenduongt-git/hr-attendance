@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+echo "[hr-attendance pre-push] Running make check..."
+make check

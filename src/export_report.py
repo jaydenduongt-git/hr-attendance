@@ -175,6 +175,76 @@ def build_summary_df(detail_df: pd.DataFrame, *, period_label: str = "") -> pd.D
     return grouped[cols].sort_values(["Chi Nhánh", "Tên Nhân Viên"], kind="stable").reset_index(drop=True)
 
 
+def build_action_items_df(summary_df: pd.DataFrame, detail_df: pd.DataFrame) -> pd.DataFrame:
+    """Generate a prioritized, owner-assigned Action Items table from attendance data."""
+    cols = ["Priority", "Category", "Branch", "Employee ID", "Employee Name", "Metric / Evidence", "Recommended Action", "Owner"]
+    actions: list[dict[str, str]] = []
+
+    if not detail_df.empty:
+        exc_df = detail_df[~detail_df["Trạng Thái Chấm Công"].isin(NORMAL_PUNCH_FLAGS)].copy()
+        if not exc_df.empty:
+            exc_df["Mã Nhân Viên"] = exc_df["Mã Nhân Viên"].astype(str).str.strip().str.upper()
+            top_exc = (
+                exc_df.groupby("Mã Nhân Viên", as_index=False)
+                .agg(
+                    {
+                        "Chi Nhánh": "first",
+                        "Tên Nhân Viên": "first",
+                        "Ca": "count",
+                        "Trạng Thái Chấm Công": lambda s: ", ".join(s.value_counts().head(2).index.tolist()),
+                    }
+                )
+                .sort_values("Ca", ascending=False)
+                .head(15)
+            )
+            for _, r in top_exc.iterrows():
+                actions.append(
+                    {
+                        "Priority": "HIGH",
+                        "Category": "Punch Exception",
+                        "Branch": str(r["Chi Nhánh"] or ""),
+                        "Employee ID": str(r["Mã Nhân Viên"]),
+                        "Employee Name": str(r["Tên Nhân Viên"] or ""),
+                        "Metric / Evidence": f"{int(r['Ca'])} exception shift(s): {r['Trạng Thái Chấm Công']}",
+                        "Recommended Action": "Verify raw CheckInOut device logs and regularize before payroll close",
+                        "Owner": "Branch Manager / HR",
+                    }
+                )
+
+    if not summary_df.empty:
+        high_ot = summary_df[summary_df["Tổng Giờ OT"] >= 40.0].sort_values("Tổng Giờ OT", ascending=False).head(10)
+        for _, r in high_ot.iterrows():
+            actions.append(
+                {
+                    "Priority": "MEDIUM",
+                    "Category": "High Overtime",
+                    "Branch": str(r["Chi Nhánh"] or ""),
+                    "Employee ID": str(r["Mã Nhân Viên"]),
+                    "Employee Name": str(r["Tên Nhân Viên"] or ""),
+                    "Metric / Evidence": f"{float(r['Tổng Giờ OT']):.2f}h OT ({float(r['Tổng Giờ Làm']):.2f}h worked)",
+                    "Recommended Action": "Review shift scheduling & fatigue compliance; confirm OT approval",
+                    "Owner": "Operations Lead",
+                }
+            )
+
+        late_df = summary_df[summary_df["Giờ Vào Trễ"] >= 1.0].sort_values("Giờ Vào Trễ", ascending=False).head(10)
+        for _, r in late_df.iterrows():
+            actions.append(
+                {
+                    "Priority": "MEDIUM",
+                    "Category": "Late Arrivals",
+                    "Branch": str(r["Chi Nhánh"] or ""),
+                    "Employee ID": str(r["Mã Nhân Viên"]),
+                    "Employee Name": str(r["Tên Nhân Viên"] or ""),
+                    "Metric / Evidence": f"{float(r['Giờ Vào Trễ']):.2f}h total late across {int(r['Số Ca'])} shift(s)",
+                    "Recommended Action": "Coach punctuality or verify shift start / allowCheckInEarly settings",
+                    "Owner": "Branch Supervisor",
+                }
+            )
+
+    return pd.DataFrame(actions, columns=cols)
+
+
 def _cell_value(val: object) -> object:
     if val is None or (isinstance(val, float) and pd.isna(val)) or pd.isna(val):
         return None
@@ -346,8 +416,9 @@ def _build_dashboard_sheet(ws, summary_df: pd.DataFrame, detail_df: pd.DataFrame
     for col_idx, (label, sheet_target) in enumerate(
         (
             ("Summary by Employee ->", "'Summary by Employee'!A1"),
-            ("Detail by Employee (Rollup) ->", "'Detail by Employee'!A1"),
-            ("Daily Detail (Filterable) ->", "'Daily Detail'!A1"),
+            ("Detail by Employee ->", "'Detail by Employee'!A1"),
+            ("Daily Detail ->", "'Daily Detail'!A1"),
+            ("Action Items ->", "'Action Items'!A1"),
         ),
         start=2,
     ):
@@ -646,20 +717,38 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
         )
 
 
+def _style_action_items_sheet(ws, action_df: pd.DataFrame, *, title: str, subtitle: str) -> None:
+    """Render the prioritized Action Items sheet with semantic Priority fills."""
+    _style_sheet(ws, action_df, title=title, subtitle=subtitle, add_totals=False, highlight_exceptions=False)
+    for r_offset, (_, row) in enumerate(action_df.iterrows()):
+        p_cell = ws.cell(row=5 + r_offset, column=1)
+        p_cell.alignment = Alignment(horizontal="center", vertical="center")
+        p_cell.font = BOLD_FONT
+        if row["Priority"] == "HIGH":
+            p_cell.fill = ALERT_FILL
+        else:
+            p_cell.fill = WARN_FILL
+    ws.column_dimensions["F"].width = 40
+    ws.column_dimensions["G"].width = 48
+    ws.column_dimensions["H"].width = 22
+
+
 def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, end_date: str) -> Path:
-    """Create a branded 4-sheet PMK_THEME Excel workbook with Dashboard, Summary, Rollup, and Detail."""
+    """Create a branded 5-sheet PMK_THEME Excel workbook with Dashboard, Summary, Rollup, Detail, and Action Items."""
     wb = Workbook()
     dash_ws = wb.active
     dash_ws.title = "Dashboard"
     summary_ws = wb.create_sheet(title="Summary by Employee")
     rollup_ws = wb.create_sheet(title="Detail by Employee")
     detail_ws = wb.create_sheet(title="Daily Detail")
+    action_ws = wb.create_sheet(title="Action Items")
 
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     subtitle = f"Period: {start_date} to {end_date} | Generated: {stamp} | Source: dbo.tbl_AttendancePayrollFinal"
 
     period_label = f"{start_date} .. {end_date}"
     summary_df = build_summary_df(detail_df, period_label=period_label)
+    action_df = build_action_items_df(summary_df, detail_df)
     _build_dashboard_sheet(dash_ws, summary_df, detail_df, start_date, end_date)
     _style_sheet(
         summary_ws,
@@ -682,6 +771,12 @@ def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, en
         subtitle=subtitle,
         add_totals=False,
         highlight_exceptions=True,
+    )
+    _style_action_items_sheet(
+        action_ws,
+        action_df,
+        title="PMK FOODS — ACTIONABLE PAYROLL & OPS ITEMS",
+        subtitle=subtitle,
     )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)

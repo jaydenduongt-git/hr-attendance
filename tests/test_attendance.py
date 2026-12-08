@@ -137,7 +137,10 @@ class ExportReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = export_workbook(df, Path(tmp) / "out.xlsx", "2026-11-01", "2026-11-30")
             wb = load_workbook(out)
-            self.assertEqual(wb.sheetnames, ["Dashboard", "Summary by Employee", "Detail by Employee", "Daily Detail"])
+            self.assertEqual(
+                wb.sheetnames,
+                ["Dashboard", "Summary by Employee", "Detail by Employee", "Daily Detail", "Action Items"],
+            )
             self.assertEqual(len(wb["Dashboard"]._charts), 2)
             self.assertEqual(wb["Summary by Employee"]["A6"].value, "TOTAL")
             self.assertEqual(wb["Detail by Employee"]["A5"].value, "1 shifts")

@@ -118,12 +118,14 @@ def build_summary_df(detail_df: pd.DataFrame) -> pd.DataFrame:
         )
 
     work = detail_df.copy()
+    work["Mã Nhân Viên"] = work["Mã Nhân Viên"].astype(str).str.strip().str.upper()
     work["_is_exception"] = (~work["Trạng Thái Chấm Công"].isin(NORMAL_PUNCH_FLAGS)).astype(int)
     grouped = (
-        work.groupby(["Mã Nhân Viên", "Tên Nhân Viên"], dropna=False, as_index=False)
+        work.groupby(["Mã Nhân Viên"], dropna=False, as_index=False)
         .agg(
             {
                 "Mã Chấm Công": "first",
+                "Tên Nhân Viên": "first",
                 "Chi Nhánh": "first",
                 "Phòng Ban": "first",
                 "Chức Vụ": "first",
@@ -337,11 +339,14 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
     first_data_row = curr_row
 
     if not detail_df.empty:
-        for (emp_num, emp_name), grp in detail_df.groupby(["Mã Nhân Viên", "Tên Nhân Viên"], sort=False, dropna=False):
+        grouped_df = detail_df.copy()
+        grouped_df["Mã Nhân Viên"] = grouped_df["Mã Nhân Viên"].astype(str).str.strip().str.upper()
+        for emp_num, grp in grouped_df.groupby("Mã Nhân Viên", sort=False, dropna=False):
             rollup_row = curr_row
             detail_start = curr_row + 1
             detail_end = curr_row + len(grp)
             first_row = grp.iloc[0]
+            emp_name = first_row["Tên Nhân Viên"]
 
             ws.row_dimensions[rollup_row].height = 22
             for col_idx, col_name in enumerate(headers, start=1):

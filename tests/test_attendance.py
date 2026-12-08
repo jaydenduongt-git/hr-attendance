@@ -144,6 +144,54 @@ class ExportReportTests(unittest.TestCase):
             self.assertEqual(wb["Detail by Employee"]["A7"].value, "GRAND TOTAL")
             self.assertEqual(wb["Daily Detail"]["D5"].value, "PMK001")
 
+    def test_build_summary_groups_same_employee_num_across_name_variants(self) -> None:
+        import pandas as pd
+
+        from src.export_report import build_summary_df
+
+        df = pd.DataFrame(
+            [
+                {
+                    "Mã Nhân Viên": "PMK00163",
+                    "Mã Chấm Công": "30",
+                    "Tên Nhân Viên": "T.T Le Trinh",
+                    "Chi Nhánh": "CN1",
+                    "Phòng Ban": "KHO",
+                    "Chức Vụ": "NV",
+                    "Ca": "CN1_SH_CA1",
+                    "Công": 1.0,
+                    "Tổng Số Phút Làm": 480,
+                    "Tổng Số Phút OT": 0,
+                    "Tổng Số Phút - Ca Ngày": 480,
+                    "Tổng Số Phút - Ca Đêm": 0,
+                    "Vào Trễ": 0,
+                    "Ra Sớm": 0,
+                    "Trạng Thái Chấm Công": "Paired Punches",
+                },
+                {
+                    "Mã Nhân Viên": "pmk00163",
+                    "Mã Chấm Công": "30",
+                    "Tên Nhân Viên": "T.T. Le Trinh",
+                    "Chi Nhánh": "CN1",
+                    "Phòng Ban": "KHO",
+                    "Chức Vụ": "NV",
+                    "Ca": "CN1_SH_CA2",
+                    "Công": 1.0,
+                    "Tổng Số Phút Làm": 480,
+                    "Tổng Số Phút OT": 0,
+                    "Tổng Số Phút - Ca Ngày": 480,
+                    "Tổng Số Phút - Ca Đêm": 0,
+                    "Vào Trễ": 0,
+                    "Ra Sớm": 0,
+                    "Trạng Thái Chấm Công": "Paired Punches",
+                },
+            ]
+        )
+        summary = build_summary_df(df)
+        self.assertEqual(len(summary), 1)
+        self.assertEqual(int(summary.iloc[0]["Số Ca"]), 2)
+        self.assertEqual(float(summary.iloc[0]["Tổng Công"]), 2.0)
+
 
 if __name__ == "__main__":
     unittest.main()

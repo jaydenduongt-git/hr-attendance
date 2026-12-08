@@ -4,10 +4,26 @@ from __future__ import annotations
 
 import argparse
 from datetime import date, timedelta
+import json
 import logging
+from pathlib import Path
 import sys
 
 log = logging.getLogger("hr_attendance.daily")
+STATUS_FILE = Path(__file__).resolve().parents[1] / "logs" / "daily_status.json"
+
+
+def _record_status(phase: str, status: str) -> None:
+    STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    today = date.today().isoformat()
+    try:
+        data = json.loads(STATUS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    day_entry = data.get(today, {})
+    day_entry[phase] = status
+    data[today] = day_entry
+    STATUS_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def compute_window(today: date | None = None, lookback_days: int = 7) -> tuple[str, str, str]:
@@ -31,10 +47,14 @@ def run_phase(phase: str, *, lookback_days: int = 7, dry_run: bool = False) -> i
         rc = pic_extract.main(dry_flag)
         if rc != 0:
             log.error("pic_extract failed with exit code %d", rc)
+            if not dry_run:
+                _record_status("morning", "failed")
             return rc
 
         log.info("=== MORNING PHASE: daily_review (%s .. %s) ===", yesterday, yesterday)
         rc = daily_review.main(["0", yesterday, yesterday, *dry_flag])
+        if not dry_run:
+            _record_status("morning", "passed" if rc == 0 else "failed")
         if rc != 0:
             log.error("daily_review failed with exit code %d", rc)
             return rc
@@ -44,7 +64,11 @@ def run_phase(phase: str, *, lookback_days: int = 7, dry_run: bool = False) -> i
         rc = reviewed_to_sql.main(["0", window_start, window_end, *dry_flag])
         if rc == 2:
             log.warning("reviewed_to_sql completed with partial validation issues (see Sync Errors tab)")
+            if not dry_run:
+                _record_status("evening", "passed")
             return 0
+        if not dry_run:
+            _record_status("evening", "passed" if rc == 0 else "failed")
         if rc != 0:
             log.error("reviewed_to_sql failed with exit code %d", rc)
             return rc

@@ -83,39 +83,42 @@ INT_COLS = {
     "Tổng Số Phút - Ca Ngày",
     "Tổng Số Phút - Ca Đêm",
     "Số Ca",
-    "Tổng Phút Làm",
-    "Tổng Phút OT",
-    "Phút Ca Ngày",
-    "Phút Ca Đêm",
-    "Phút Vào Trễ",
-    "Phút Ra Sớm",
     "Số Ca Bất Thường",
 }
-DEC_COLS = {"Công", "Tổng Công"}
+DEC_COLS = {
+    "Công",
+    "Tổng Công",
+    "Tổng Giờ Làm",
+    "Tổng Giờ OT",
+    "Giờ Ca Ngày",
+    "Giờ Ca Đêm",
+    "Giờ Vào Trễ",
+    "Giờ Ra Sớm",
+}
 
 
-def build_summary_df(detail_df: pd.DataFrame) -> pd.DataFrame:
-    """Aggregate detail rows into an employee-level payroll summary."""
+def build_summary_df(detail_df: pd.DataFrame, *, period_label: str = "") -> pd.DataFrame:
+    """Aggregate detail rows into an employee-level payroll summary (hours rounded to 2 decimals)."""
+    cols = [
+        "Ngày Làm",
+        "Mã Nhân Viên",
+        "Mã Chấm Công",
+        "Tên Nhân Viên",
+        "Chi Nhánh",
+        "Phòng Ban",
+        "Chức Vụ",
+        "Số Ca",
+        "Tổng Công",
+        "Tổng Giờ Làm",
+        "Tổng Giờ OT",
+        "Giờ Ca Ngày",
+        "Giờ Ca Đêm",
+        "Giờ Vào Trễ",
+        "Giờ Ra Sớm",
+        "Số Ca Bất Thường",
+    ]
     if detail_df.empty:
-        return pd.DataFrame(
-            columns=[
-                "Mã Nhân Viên",
-                "Mã Chấm Công",
-                "Tên Nhân Viên",
-                "Chi Nhánh",
-                "Phòng Ban",
-                "Chức Vụ",
-                "Số Ca",
-                "Tổng Công",
-                "Tổng Phút Làm",
-                "Tổng Phút OT",
-                "Phút Ca Ngày",
-                "Phút Ca Đêm",
-                "Phút Vào Trễ",
-                "Phút Ra Sớm",
-                "Số Ca Bất Thường",
-            ]
-        )
+        return pd.DataFrame(columns=cols)
 
     work = detail_df.copy()
     work["Mã Nhân Viên"] = work["Mã Nhân Viên"].astype(str).str.strip().str.upper()
@@ -144,33 +147,20 @@ def build_summary_df(detail_df: pd.DataFrame) -> pd.DataFrame:
             columns={
                 "Ca": "Số Ca",
                 "Công": "Tổng Công",
-                "Tổng Số Phút Làm": "Tổng Phút Làm",
-                "Tổng Số Phút OT": "Tổng Phút OT",
-                "Tổng Số Phút - Ca Ngày": "Phút Ca Ngày",
-                "Tổng Số Phút - Ca Đêm": "Phút Ca Đêm",
-                "Vào Trễ": "Phút Vào Trễ",
-                "Ra Sớm": "Phút Ra Sớm",
+                "Tổng Số Phút Làm": "Tổng Giờ Làm",
+                "Tổng Số Phút OT": "Tổng Giờ OT",
+                "Tổng Số Phút - Ca Ngày": "Giờ Ca Ngày",
+                "Tổng Số Phút - Ca Đêm": "Giờ Ca Đêm",
+                "Vào Trễ": "Giờ Vào Trễ",
+                "Ra Sớm": "Giờ Ra Sớm",
                 "_is_exception": "Số Ca Bất Thường",
             }
         )
     )
-    cols = [
-        "Mã Nhân Viên",
-        "Mã Chấm Công",
-        "Tên Nhân Viên",
-        "Chi Nhánh",
-        "Phòng Ban",
-        "Chức Vụ",
-        "Số Ca",
-        "Tổng Công",
-        "Tổng Phút Làm",
-        "Tổng Phút OT",
-        "Phút Ca Ngày",
-        "Phút Ca Đêm",
-        "Phút Vào Trễ",
-        "Phút Ra Sớm",
-        "Số Ca Bất Thường",
-    ]
+    grouped.insert(0, "Ngày Làm", period_label)
+    grouped["Tổng Công"] = grouped["Tổng Công"].round(2)
+    for hr_col in ("Tổng Giờ Làm", "Tổng Giờ OT", "Giờ Ca Ngày", "Giờ Ca Đêm", "Giờ Vào Trễ", "Giờ Ra Sớm"):
+        grouped[hr_col] = (grouped[hr_col] / 60.0).round(2)
     return grouped[cols].sort_values(["Chi Nhánh", "Tên Nhân Viên"], kind="stable").reset_index(drop=True)
 
 
@@ -464,7 +454,8 @@ def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, en
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     subtitle = f"Period: {start_date} to {end_date} | Generated: {stamp} | Source: dbo.tbl_AttendancePayrollFinal"
 
-    summary_df = build_summary_df(detail_df)
+    period_label = f"{start_date} .. {end_date}"
+    summary_df = build_summary_df(detail_df, period_label=period_label)
     _style_sheet(
         summary_ws,
         summary_df,

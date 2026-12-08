@@ -187,10 +187,13 @@ class ExportReportTests(unittest.TestCase):
                 },
             ]
         )
-        summary = build_summary_df(df)
+        summary = build_summary_df(df, period_label="2026-11-01 .. 2026-11-30")
+        self.assertEqual(list(summary.columns)[0], "Ngày Làm")
+        self.assertEqual(summary.iloc[0]["Ngày Làm"], "2026-11-01 .. 2026-11-30")
         self.assertEqual(len(summary), 1)
         self.assertEqual(int(summary.iloc[0]["Số Ca"]), 2)
         self.assertEqual(float(summary.iloc[0]["Tổng Công"]), 2.0)
+        self.assertEqual(float(summary.iloc[0]["Tổng Giờ Làm"]), 16.0)
 
 
 class RunDailyTests(unittest.TestCase):

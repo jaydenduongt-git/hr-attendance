@@ -734,14 +734,14 @@ def _style_action_items_sheet(ws, action_df: pd.DataFrame, *, title: str, subtit
 
 
 def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, end_date: str) -> Path:
-    """Create a branded 5-sheet PMK_THEME Excel workbook with Dashboard, Summary, Rollup, Detail, and Action Items."""
+    """Create a branded 5-sheet PMK_THEME Excel workbook with Dashboard at the end."""
     wb = Workbook()
-    dash_ws = wb.active
-    dash_ws.title = "Dashboard"
-    summary_ws = wb.create_sheet(title="Summary by Employee")
+    summary_ws = wb.active
+    summary_ws.title = "Summary by Employee"
     rollup_ws = wb.create_sheet(title="Detail by Employee")
     detail_ws = wb.create_sheet(title="Daily Detail")
     action_ws = wb.create_sheet(title="Action Items")
+    dash_ws = wb.create_sheet(title="Dashboard")
 
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     subtitle = f"Period: {start_date} to {end_date} | Generated: {stamp} | Source: dbo.tbl_AttendancePayrollFinal"

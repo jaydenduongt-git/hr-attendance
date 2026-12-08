@@ -139,7 +139,7 @@ class ExportReportTests(unittest.TestCase):
             wb = load_workbook(out)
             self.assertEqual(
                 wb.sheetnames,
-                ["Dashboard", "Summary by Employee", "Detail by Employee", "Daily Detail", "Action Items"],
+                ["Summary by Employee", "Detail by Employee", "Daily Detail", "Action Items", "Dashboard"],
             )
             self.assertEqual(len(wb["Dashboard"]._charts), 2)
             self.assertEqual(wb["Summary by Employee"]["A6"].value, "TOTAL")

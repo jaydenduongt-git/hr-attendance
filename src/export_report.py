@@ -10,6 +10,7 @@ import sys
 
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, DoughnutChart, Reference
+from openpyxl.drawing.image import Image as XLImage
 from openpyxl.formatting.rule import DataBarRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
@@ -24,7 +25,18 @@ from src.common import create_mssql_engine, load_env
 load_env(__file__)
 log = logging.getLogger("export_report")
 
+LOGO_PATH = Path(__file__).resolve().parents[1] / "assets" / "pmk_logo.png"
 NORMAL_PUNCH_FLAGS = {"Paired Punches", "4 Punches"}
+
+
+def _attach_logo(ws, *, size_px: int = 50) -> None:
+    """Attach the PMK logo in top-left A1 if the asset file exists."""
+    if not LOGO_PATH.is_file():
+        return
+    img = XLImage(str(LOGO_PATH))
+    img.width = size_px
+    img.height = size_px
+    ws.add_image(img, "A1")
 
 DETAIL_SQL = """
 SELECT
@@ -269,12 +281,13 @@ def _style_sheet(
     ws.page_setup.fitToHeight = 0
     ws.sheet_properties.pageSetUpPr.fitToPage = True
 
-    ws["A1"] = title
-    ws["A1"].font = TITLE_FONT
-    ws["A2"] = subtitle
-    ws["A2"].font = SUBTITLE_FONT
+    ws["B1"] = title
+    ws["B1"].font = TITLE_FONT
+    ws["B2"] = subtitle
+    ws["B2"].font = SUBTITLE_FONT
     ws.row_dimensions[1].height = 24
-    ws.row_dimensions[2].height = 18
+    ws.row_dimensions[2].height = 20
+    _attach_logo(ws, size_px=50)
 
     header_row = 4
     headers = list(df.columns)
@@ -390,21 +403,22 @@ def _build_dashboard_sheet(ws, summary_df: pd.DataFrame, detail_df: pd.DataFrame
     ws.sheet_properties.pageSetUpPr.fitToPage = True
 
     # Hero banner (rows 1-2) + gold accent bar (row 3)
-    ws.merge_cells("A1:J1")
-    ws["A1"] = f"PMK FOODS — ATTENDANCE & PAYROLL DASHBOARD ({start_date} to {end_date})"
-    ws["A1"].font = HERO_FONT
-    ws["A1"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.merge_cells("B1:J1")
+    ws["B1"] = f"PMK FOODS — ATTENDANCE & PAYROLL DASHBOARD ({start_date} to {end_date})"
+    ws["B1"].font = HERO_FONT
+    ws["B1"].alignment = Alignment(horizontal="left", vertical="center")
     ws.row_dimensions[1].height = 32
 
-    ws.merge_cells("A2:J2")
-    ws["A2"] = f"Source: dbo.tbl_AttendancePayrollFinal | Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')} | Use filters & outline toggles on tabs below"
-    ws["A2"].font = HERO_SUB_FONT
-    ws["A2"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.merge_cells("B2:J2")
+    ws["B2"] = f"Source: dbo.tbl_AttendancePayrollFinal | Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')} | Use filters & outline toggles on tabs below"
+    ws["B2"].font = HERO_SUB_FONT
+    ws["B2"].alignment = Alignment(horizontal="left", vertical="center")
     ws.row_dimensions[2].height = 20
 
     for r in (1, 2):
         for c in range(1, 11):
             ws.cell(row=r, column=c).fill = HEADER_FILL
+    _attach_logo(ws, size_px=56)
     ws.row_dimensions[3].height = 4
     for c in range(1, 11):
         ws.cell(row=3, column=c).fill = GOLD_FILL
@@ -572,12 +586,13 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.sheet_properties.outlinePr.summaryBelow = False
 
-    ws["A1"] = title
-    ws["A1"].font = TITLE_FONT
-    ws["A2"] = f"{subtitle} | Tip: Use Excel outline buttons [1] / [2] (top-left) to collapse/expand employee details"
-    ws["A2"].font = SUBTITLE_FONT
+    ws["B1"] = title
+    ws["B1"].font = TITLE_FONT
+    ws["B2"] = f"{subtitle} | Tip: Use Excel outline buttons [1] / [2] (top-left) to collapse/expand employee details"
+    ws["B2"].font = SUBTITLE_FONT
     ws.row_dimensions[1].height = 24
-    ws.row_dimensions[2].height = 18
+    ws.row_dimensions[2].height = 20
+    _attach_logo(ws, size_px=50)
 
     header_row = 4
     headers = list(detail_df.columns)

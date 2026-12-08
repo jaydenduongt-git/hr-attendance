@@ -141,6 +141,8 @@ class ExportReportTests(unittest.TestCase):
                 wb.sheetnames,
                 ["Summary by Employee", "Detail by Employee", "Daily Detail", "Action Items", "Dashboard"],
             )
+            for name in wb.sheetnames:
+                self.assertEqual(len(wb[name]._images), 1, f"Missing logo on sheet {name}")
             self.assertEqual(len(wb["Dashboard"]._charts), 2)
             self.assertEqual(wb["Summary by Employee"]["A6"].value, "TOTAL")
             self.assertEqual(wb["Detail by Employee"]["A5"].value, "1 shifts")

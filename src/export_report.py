@@ -9,6 +9,8 @@ from pathlib import Path
 import sys
 
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, DoughnutChart, Reference
+from openpyxl.formatting.rule import DataBarRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 import pandas as pd
@@ -57,12 +59,20 @@ ORDER BY employeeName, attendanceDate, shiftStartTime
 # PMK_THEME (shared with HTML email & pmk_dw_preprod Excel reports)
 EMP_ROLLUP_FILL = PatternFill("solid", fgColor="E8F3EE")
 HEADER_FILL = PatternFill("solid", fgColor="1B4332")
+SUB_BANNER_FILL = PatternFill("solid", fgColor="0A7E5A")
+GOLD_FILL = PatternFill("solid", fgColor="D4A338")
 ZEBRA_FILL = PatternFill("solid", fgColor="E8F3EE")
 TOTAL_FILL = PatternFill("solid", fgColor="F7F8F7")
 WARN_FILL = PatternFill("solid", fgColor="FFF2CC")
 ALERT_FILL = PatternFill("solid", fgColor="FCE4D6")
+OK_FILL = PatternFill("solid", fgColor="E2EFDA")
 
 TITLE_FONT = Font(name="Arial", size=14, bold=True, color="1B4332")
+HERO_FONT = Font(name="Arial", size=16, bold=True, color="FFFFFF")
+HERO_SUB_FONT = Font(name="Arial", size=10, italic=True, color="E8F3EE")
+KPI_LABEL_FONT = Font(name="Arial", size=9, bold=True, color="4A5550")
+KPI_VAL_FONT = Font(name="Arial", size=18, bold=True, color="1B4332")
+LINK_FONT = Font(name="Arial", size=10, bold=True, color="0A7E5A", underline="single")
 SUBTITLE_FONT = Font(name="Arial", size=10, italic=True, color="4A5550")
 HEADER_FONT = Font(name="Arial", size=10, bold=True, color="FFFFFF")
 BODY_FONT = Font(name="Arial", size=10, color="1A1A1A")
@@ -290,6 +300,196 @@ def _style_sheet(
             ws.column_dimensions[get_column_letter(col_map["Tên Nhân Viên"])].width, 24
         )
 
+    if not df.empty:
+        for col_name, bar_color in (("Tổng Công", "0A7E5A"), ("Tổng Giờ Làm", "1B4332"), ("Tổng Giờ OT", "D4A338")):
+            if col_name in col_map:
+                col_ltr = get_column_letter(col_map[col_name])
+                ws.conditional_formatting.add(
+                    f"{col_ltr}{data_start}:{col_ltr}{data_end}",
+                    DataBarRule(start_type="min", end_type="max", color=bar_color, showValue=True),
+                )
+
+
+def _build_dashboard_sheet(ws, summary_df: pd.DataFrame, detail_df: pd.DataFrame, start_date: str, end_date: str) -> None:
+    """Build a branded PMK_THEME interactive landing Dashboard with live formulas and charts."""
+    ws.views.sheetView[0].showGridLines = False
+    ws.sheet_properties.tabColor = "1B4332"
+    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 1
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+
+    # Hero banner (rows 1-2) + gold accent bar (row 3)
+    ws.merge_cells("A1:J1")
+    ws["A1"] = f"PMK FOODS — ATTENDANCE & PAYROLL DASHBOARD ({start_date} to {end_date})"
+    ws["A1"].font = HERO_FONT
+    ws["A1"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[1].height = 32
+
+    ws.merge_cells("A2:J2")
+    ws["A2"] = f"Source: dbo.tbl_AttendancePayrollFinal | Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')} | Use filters & outline toggles on tabs below"
+    ws["A2"].font = HERO_SUB_FONT
+    ws["A2"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[2].height = 20
+
+    for r in (1, 2):
+        for c in range(1, 11):
+            ws.cell(row=r, column=c).fill = HEADER_FILL
+    ws.row_dimensions[3].height = 4
+    for c in range(1, 11):
+        ws.cell(row=3, column=c).fill = GOLD_FILL
+
+    # Quick navigation links (row 4)
+    ws.row_dimensions[4].height = 22
+    ws["A4"] = "Quick Jump:"
+    ws["A4"].font = BOLD_FONT
+    for col_idx, (label, sheet_target) in enumerate(
+        (
+            ("Summary by Employee ->", "'Summary by Employee'!A1"),
+            ("Detail by Employee (Rollup) ->", "'Detail by Employee'!A1"),
+            ("Daily Detail (Filterable) ->", "'Daily Detail'!A1"),
+        ),
+        start=2,
+    ):
+        link_cell = ws.cell(row=4, column=col_idx * 2 - 2, value=label)
+        link_cell.hyperlink = f"#{sheet_target}"
+        link_cell.font = LINK_FONT
+        link_cell.alignment = Alignment(horizontal="left", vertical="center")
+
+    # KPI Cards (rows 6-7)
+    emp_count = len(summary_df)
+    sum_end = 4 + max(emp_count, 1)
+    kpis = [
+        ("A", "B", "TOTAL EMPLOYEES", f"=COUNTA('Summary by Employee'!B5:B{sum_end})", "#,##0", OK_FILL),
+        ("C", "D", "TOTAL SHIFTS", f"=SUM('Summary by Employee'!H5:H{sum_end})", "#,##0", EMP_ROLLUP_FILL),
+        ("E", "F", "TOTAL MAN-DAYS (CÔNG)", f"=SUM('Summary by Employee'!I5:I{sum_end})", "#,##0.00", EMP_ROLLUP_FILL),
+        ("G", "H", "TOTAL WORKED HOURS", f"=SUM('Summary by Employee'!J5:J{sum_end})", "#,##0.00", OK_FILL),
+        ("I", "J", "CLEAN PUNCH RATE", f"=IFERROR(1-(SUM('Summary by Employee'!P5:P{sum_end})/SUM('Summary by Employee'!H5:H{sum_end})),1)", "0.0%", WARN_FILL),
+    ]
+    ws.row_dimensions[6].height = 18
+    ws.row_dimensions[7].height = 30
+    for c1, c2, lbl, formula, num_fmt, fill in kpis:
+        ws.merge_cells(f"{c1}6:{c2}6")
+        ws.merge_cells(f"{c1}7:{c2}7")
+        top = ws[f"{c1}6"]
+        top.value = lbl
+        top.font = KPI_LABEL_FONT
+        top.alignment = Alignment(horizontal="center", vertical="center")
+        val_cell = ws[f"{c1}7"]
+        val_cell.value = formula if emp_count else 0
+        val_cell.font = KPI_VAL_FONT
+        val_cell.number_format = num_fmt
+        val_cell.alignment = Alignment(horizontal="center", vertical="center")
+        for col_ltr in (c1, c2):
+            ws[f"{col_ltr}6"].fill = TOTAL_FILL
+            ws[f"{col_ltr}6"].border = CELL_BORDER
+            ws[f"{col_ltr}7"].fill = fill
+            ws[f"{col_ltr}7"].border = TOTAL_BORDER
+
+    # Branch Breakdown table (rows 9+)
+    ws["A9"] = "BRANCH PERFORMANCE (LIVE FORMULAS)"
+    ws["A9"].font = TITLE_FONT
+    ws.row_dimensions[9].height = 22
+    b_headers = ["Branch", "Employees", "Shifts", "Total Công", "Worked Hrs", "OT Hrs", "Exceptions"]
+    ws.row_dimensions[10].height = 24
+    for idx, h in enumerate(b_headers, start=1):
+        c = ws.cell(row=10, column=idx, value=h)
+        c.fill = HEADER_FILL
+        c.font = HEADER_FONT
+        c.border = HEADER_BORDER
+        c.alignment = Alignment(horizontal="center", vertical="center")
+
+    branches = sorted(summary_df["Chi Nhánh"].dropna().astype(str).unique().tolist()) if not summary_df.empty else []
+    for offset, br in enumerate(branches):
+        r = 11 + offset
+        ws.row_dimensions[r].height = 20
+        vals = [
+            br,
+            f'=COUNTIF(\'Summary by Employee\'!E5:E{sum_end}, A{r})',
+            f'=SUMIF(\'Summary by Employee\'!E5:E{sum_end}, A{r}, \'Summary by Employee\'!H5:H{sum_end})',
+            f'=SUMIF(\'Summary by Employee\'!E5:E{sum_end}, A{r}, \'Summary by Employee\'!I5:I{sum_end})',
+            f'=SUMIF(\'Summary by Employee\'!E5:E{sum_end}, A{r}, \'Summary by Employee\'!J5:J{sum_end})',
+            f'=SUMIF(\'Summary by Employee\'!E5:E{sum_end}, A{r}, \'Summary by Employee\'!K5:K{sum_end})',
+            f'=SUMIF(\'Summary by Employee\'!E5:E{sum_end}, A{r}, \'Summary by Employee\'!P5:P{sum_end})',
+        ]
+        for idx, v in enumerate(vals, start=1):
+            cell = ws.cell(row=r, column=idx, value=v)
+            cell.font = BODY_FONT
+            cell.border = CELL_BORDER
+            if offset % 2 == 1:
+                cell.fill = ZEBRA_FILL
+            if idx == 1:
+                cell.font = BOLD_FONT
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            elif idx in (4, 5, 6):
+                cell.number_format = "#,##0.00"
+                cell.alignment = Alignment(horizontal="right", vertical="center")
+            else:
+                cell.number_format = "#,##0"
+                cell.alignment = Alignment(horizontal="right", vertical="center")
+
+    # Punch Status table (cols I-J, rows 9+)
+    ws["I9"] = "PUNCH STATUS"
+    ws["I9"].font = TITLE_FONT
+    for idx, h in enumerate(("Status", "Shifts"), start=9):
+        c = ws.cell(row=10, column=idx, value=h)
+        c.fill = HEADER_FILL
+        c.font = HEADER_FONT
+        c.border = HEADER_BORDER
+        c.alignment = Alignment(horizontal="center", vertical="center")
+
+    det_end = 4 + max(len(detail_df), 1)
+    statuses = (
+        detail_df["Trạng Thái Chấm Công"].value_counts().index.tolist()
+        if not detail_df.empty
+        else []
+    )
+    for offset, st in enumerate(statuses):
+        r = 11 + offset
+        c1 = ws.cell(row=r, column=9, value=st)
+        c2 = ws.cell(row=r, column=10, value=f'=COUNTIF(\'Daily Detail\'!V5:V{det_end}, I{r})')
+        c1.font = BODY_FONT
+        c2.font = BODY_FONT
+        c1.border = CELL_BORDER
+        c2.border = CELL_BORDER
+        c2.number_format = "#,##0"
+        c2.alignment = Alignment(horizontal="right", vertical="center")
+        if st not in NORMAL_PUNCH_FLAGS:
+            c1.fill = ALERT_FILL
+            c2.fill = ALERT_FILL
+        else:
+            c1.fill = OK_FILL
+            c2.fill = OK_FILL
+
+    # Native Excel Charts
+    if branches:
+        b_end = 10 + len(branches)
+        bar = BarChart()
+        bar.type = "col"
+        bar.style = 10
+        bar.title = "Worked Hours vs. OT Hours by Branch"
+        bar.y_axis.title = "Hours"
+        bar.add_data(Reference(ws, min_col=5, min_row=10, max_col=6, max_row=b_end), titles_from_data=True)
+        bar.set_categories(Reference(ws, min_col=1, min_row=11, max_row=b_end))
+        bar.series[0].graphicalProperties.solidFill = "1B4332"
+        bar.series[1].graphicalProperties.solidFill = "D4A338"
+        bar.width = 16
+        bar.height = 9
+        ws.add_chart(bar, f"A{b_end + 2}")
+
+    if statuses:
+        s_end = 10 + len(statuses)
+        donut = DoughnutChart()
+        donut.title = "Punch Status Mix"
+        donut.add_data(Reference(ws, min_col=10, min_row=10, max_row=s_end), titles_from_data=True)
+        donut.set_categories(Reference(ws, min_col=9, min_row=11, max_row=s_end))
+        donut.width = 13
+        donut.height = 9
+        ws.add_chart(donut, f"G{max(10 + len(branches), s_end) + 2}")
+
+    for col_idx, width in enumerate((16, 14, 12, 14, 14, 12, 13, 12, 24, 12), start=1):
+        ws.column_dimensions[get_column_letter(col_idx)].width = width
+
 
 def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, subtitle: str) -> None:
     """Render an outline-grouped sheet: each employee has a SUBTOTAL rollup row above their shift rows."""
@@ -447,10 +647,11 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
 
 
 def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, end_date: str) -> Path:
-    """Create a formatted 3-sheet Excel workbook and return its path."""
+    """Create a branded 4-sheet PMK_THEME Excel workbook with Dashboard, Summary, Rollup, and Detail."""
     wb = Workbook()
-    summary_ws = wb.active
-    summary_ws.title = "Summary by Employee"
+    dash_ws = wb.active
+    dash_ws.title = "Dashboard"
+    summary_ws = wb.create_sheet(title="Summary by Employee")
     rollup_ws = wb.create_sheet(title="Detail by Employee")
     detail_ws = wb.create_sheet(title="Daily Detail")
 
@@ -459,6 +660,7 @@ def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, en
 
     period_label = f"{start_date} .. {end_date}"
     summary_df = build_summary_df(detail_df, period_label=period_label)
+    _build_dashboard_sheet(dash_ws, summary_df, detail_df, start_date, end_date)
     _style_sheet(
         summary_ws,
         summary_df,

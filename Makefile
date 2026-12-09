@@ -1,7 +1,7 @@
 PYTHON ?= python3
 RUFF ?= $(shell command -v ruff 2>/dev/null || echo ../data-platform/ingestion/pmk_dw_preprod/.venv/bin/ruff)
 
-.PHONY: lint test check sync-skills pic-extract daily-morning daily-evening daily export-november
+.PHONY: lint test check sync-skills pic-extract daily-morning daily-evening daily export-november local-pic-extract local-daily
 
 lint:
 	"$(RUFF)" check --config ruff.toml src tests
@@ -23,6 +23,9 @@ daily-evening:
 
 daily:
 	"$(PYTHON)" -m src.run_daily --phase all
+
+local-pic-extract: pic-extract
+local-daily: daily
 
 export-november:
 	"$(PYTHON)" -m src.export_report 2026-11-01 2026-11-30 -o attendance_payroll_2026-11.xlsx

@@ -31,5 +31,5 @@ export-november:
 	"$(PYTHON)" -m src.exportPayrollReport 2026-11-01 2026-11-30 -o attendance_payroll_2026-11.xlsx
 
 sync-skills:
-	"$(PYTHON)" "../../../../scripts/sync_skills.py" --dest .agents/skills --skills project-discovery python-engineering sql-engineering safe-database-change data-pipeline-analysis contract-and-integration-testing excel-reporting
-	"$(PYTHON)" "../../../../scripts/sync_skills.py" --dest .agents/skills --skills project-discovery python-engineering sql-engineering safe-database-change data-pipeline-analysis contract-and-integration-testing excel-reporting --check
+	"$(PYTHON)" "../../../../scripts/syncSkills.py" --dest .agents/skills --skills project-discovery python-engineering sql-engineering safe-database-change data-pipeline-analysis contract-and-integration-testing excel-reporting
+	"$(PYTHON)" "../../../../scripts/syncSkills.py" --dest .agents/skills --skills project-discovery python-engineering sql-engineering safe-database-change data-pipeline-analysis contract-and-integration-testing excel-reporting --check

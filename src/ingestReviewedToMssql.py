@@ -27,7 +27,7 @@ if __package__ is None:
 from src.common import RunLog, create_mssql_engine, current_user, load_env, pg_url, remove_accents
 
 load_env(__file__)
-log = logging.getLogger("reviewed_to_sql")
+log = logging.getLogger("ingestReviewedToMssql")
 
 SCRIPT_NAME = Path(__file__).name
 SPREADSHEET_ID = os.getenv("REVIEW_SHEET_ID", "").strip()

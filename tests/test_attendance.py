@@ -25,10 +25,10 @@ class CommonHelperTests(unittest.TestCase):
 class PicExtractParsingTests(unittest.TestCase):
     def setUp(self) -> None:
         try:
-            from src import pic_extract
+            from src import extractScheduleFromPic
         except ImportError as exc:
-            self.skipTest(f"Optional dependency missing for pic_extract: {exc}")
-        self.mod = pic_extract
+            self.skipTest(f"Optional dependency missing for extractScheduleFromPic: {exc}")
+        self.mod = extractScheduleFromPic
 
     def test_parse_date_formats(self) -> None:
         self.assertEqual(self.mod.parse_date("24/11/2026"), date(2026, 11, 24))
@@ -43,10 +43,10 @@ class PicExtractParsingTests(unittest.TestCase):
 class ReviewedToSqlParsingTests(unittest.TestCase):
     def setUp(self) -> None:
         try:
-            from src import reviewed_to_sql
+            from src import ingestReviewedToMssql
         except ImportError as exc:
-            self.skipTest(f"Optional dependency missing for reviewed_to_sql: {exc}")
-        self.mod = reviewed_to_sql
+            self.skipTest(f"Optional dependency missing for ingestReviewedToMssql: {exc}")
+        self.mod = ingestReviewedToMssql
 
     def test_to_bit(self) -> None:
         self.assertEqual(self.mod.to_bit("TRUE"), 1)
@@ -104,7 +104,7 @@ class ExportReportTests(unittest.TestCase):
         from openpyxl import load_workbook
         import pandas as pd
 
-        from src.export_report import export_workbook
+        from src.exportPayrollReport import export_workbook
 
         df = pd.DataFrame(
             [
@@ -153,7 +153,7 @@ class ExportReportTests(unittest.TestCase):
     def test_build_summary_groups_same_employee_num_across_name_variants(self) -> None:
         import pandas as pd
 
-        from src.export_report import build_summary_df
+        from src.exportPayrollReport import build_summary_df
 
         df = pd.DataFrame(
             [
@@ -204,7 +204,7 @@ class ExportReportTests(unittest.TestCase):
 
 class RunDailyTests(unittest.TestCase):
     def test_compute_window(self) -> None:
-        from src.run_daily import compute_window
+        from src.runAttendanceDaily import compute_window
 
         y, start, end = compute_window(date(2026, 12, 8), lookback_days=7)
         self.assertEqual(y, "2026-12-07")

@@ -13,22 +13,22 @@ test:
 check: lint test
 
 pic-extract:
-	"$(PYTHON)" -m src.pic_extract
+	"$(PYTHON)" -m src.extractScheduleFromPic
 
 daily-morning:
-	"$(PYTHON)" -m src.run_daily --phase morning
+	"$(PYTHON)" -m src.runAttendanceDaily --phase morning
 
 daily-evening:
-	"$(PYTHON)" -m src.run_daily --phase evening
+	"$(PYTHON)" -m src.runAttendanceDaily --phase evening
 
 daily:
-	"$(PYTHON)" -m src.run_daily --phase all
+	"$(PYTHON)" -m src.runAttendanceDaily --phase all
 
 local-pic-extract: pic-extract
 local-daily: daily
 
 export-november:
-	"$(PYTHON)" -m src.export_report 2026-11-01 2026-11-30 -o attendance_payroll_2026-11.xlsx
+	"$(PYTHON)" -m src.exportPayrollReport 2026-11-01 2026-11-30 -o attendance_payroll_2026-11.xlsx
 
 sync-skills:
 	"$(PYTHON)" "../../../../scripts/sync_skills.py" --dest .agents/skills --skills project-discovery python-engineering sql-engineering safe-database-change data-pipeline-analysis contract-and-integration-testing excel-reporting

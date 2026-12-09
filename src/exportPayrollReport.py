@@ -22,7 +22,7 @@ if __package__ is None:
 from src.common import create_mssql_engine, load_env
 
 load_env(__file__)
-log = logging.getLogger("export_report")
+log = logging.getLogger("exportPayrollReport")
 
 LOGO_PATH = Path(__file__).resolve().parents[1] / "assets" / "pmk_logo.png"
 NORMAL_PUNCH_FLAGS = {"Paired Punches", "4 Punches"}

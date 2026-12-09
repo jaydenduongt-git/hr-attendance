@@ -4,15 +4,15 @@ Attendance schedule extraction (Gemini OCR), daily Google Sheets review sync, an
 
 ## Structure
 
-- `sql/ddl/` — Idempotent SQL Server table definitions (`001_weekly_pic_extract.sql` .. `004_payroll_prelim_final.sql`)
+- `sql/ddl/` — Idempotent SQL Server table definitions (`001_weekly_extractScheduleFromPic.sql` .. `004_payroll_prelim_final.sql`)
 - `sql/procedures/` — `usp_RefreshAttendancePayroll.sql` and `usp_GetAttendanceReport.sql`
 - `sql/reports/` — `final_attendance_payroll.sql`
 - `src/common.py` — Shared text normalization, `RunLog` (PostgreSQL `masterRun`), and SQL Server engine helpers
-- `src/pic_extract.py` — Weekly schedule image OCR -> `dbo.tbl_weeklyAttendancePicExtract`
-- `src/daily_review.py` — Daily schedule review sync -> Google Sheets (`Sheet1`, `Prelim Review`)
-- `src/reviewed_to_sql.py` — Reviewed schedule sync -> `dbo.tbl_attendanceSchedDailyApproved` + `FINAL` payroll SP
-- `src/export_report.py` — Formatted 3-tab Excel payroll report (`Summary by Employee`, `Detail by Employee`, `Daily Detail`)
-- `src/run_daily.py` — Flexible daily orchestrator (`--phase morning|evening|all`)
+- `src/extractScheduleFromPic.py` — Weekly schedule image OCR -> `dbo.tbl_weeklyAttendancePicExtract`
+- `src/syncDailyReviewGsheet.py` — Daily schedule review sync -> Google Sheets (`Sheet1`, `Prelim Review`)
+- `src/ingestReviewedToMssql.py` — Reviewed schedule sync -> `dbo.tbl_attendanceSchedDailyApproved` + `FINAL` payroll SP
+- `src/exportPayrollReport.py` — Formatted 3-tab Excel payroll report (`Summary by Employee`, `Detail by Employee`, `Daily Detail`)
+- `src/runAttendanceDaily.py` — Flexible daily orchestrator (`--phase morning|evening|all`)
 - `ops/launchd/` — macOS `launchd` templates (`08:30` morning, `17:30` evening)
 - `tests/` — Unit tests (`make check`)
 
@@ -24,7 +24,7 @@ Attendance schedule extraction (Gemini OCR), daily Google Sheets review sync, an
 
 ## Daily Schedule (macOS `launchd`)
 
-- `make daily-morning` — runs `pic_extract` (auto-skips unchanged images via `.processed_images.json`) + `daily_review` for yesterday.
-- `make daily-evening` — runs `reviewed_to_sql` over the last 7 days + `FINAL` payroll refresh.
+- `make daily-morning` — runs `extractScheduleFromPic` (auto-skips unchanged images via `.processed_images.json`) + `syncDailyReviewGsheet` for yesterday.
+- `make daily-evening` — runs `ingestReviewedToMssql` over the last 7 days + `FINAL` payroll refresh.
 - `make daily` — runs both phases sequentially.
 - To schedule automatically on macOS, copy `ops/launchd/*.plist` to `~/Library/LaunchAgents/`, create `logs/`, and run `launchctl load ~/Library/LaunchAgents/com.thinhduong.hr-attendance.*.plist` *(ensure `/Library/Developer/CommandLineTools/usr/bin/python3` has Full Disk Access in macOS Privacy & Security)*.

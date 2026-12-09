@@ -37,40 +37,40 @@ def compute_window(today: date | None = None, lookback_days: int = 7) -> tuple[s
 
 def run_phase(phase: str, *, lookback_days: int = 7, dry_run: bool = False) -> int:
     """Execute 'morning', 'evening', or 'all' attendance pipeline steps."""
-    from src import daily_review, pic_extract, reviewed_to_sql
+    from src import extractScheduleFromPic, ingestReviewedToMssql, syncDailyReviewGsheet
 
     yesterday, window_start, window_end = compute_window(lookback_days=lookback_days)
     dry_flag = ["--dry-run"] if dry_run else []
 
     if phase in ("morning", "all"):
-        log.info("=== MORNING PHASE: pic_extract (auto-skips unchanged images) ===")
-        rc = pic_extract.main(dry_flag)
+        log.info("=== MORNING PHASE: extractScheduleFromPic (auto-skips unchanged images) ===")
+        rc = extractScheduleFromPic.main(dry_flag)
         if rc != 0:
-            log.error("pic_extract failed with exit code %d", rc)
+            log.error("extractScheduleFromPic failed with exit code %d", rc)
             if not dry_run:
                 _record_status("morning", "failed")
             return rc
 
-        log.info("=== MORNING PHASE: daily_review (%s .. %s) ===", yesterday, yesterday)
-        rc = daily_review.main(["0", yesterday, yesterday, *dry_flag])
+        log.info("=== MORNING PHASE: syncDailyReviewGsheet (%s .. %s) ===", yesterday, yesterday)
+        rc = syncDailyReviewGsheet.main(["0", yesterday, yesterday, *dry_flag])
         if not dry_run:
             _record_status("morning", "passed" if rc == 0 else "failed")
         if rc != 0:
-            log.error("daily_review failed with exit code %d", rc)
+            log.error("syncDailyReviewGsheet failed with exit code %d", rc)
             return rc
 
     if phase in ("evening", "all"):
-        log.info("=== EVENING PHASE: reviewed_to_sql (%s .. %s) ===", window_start, window_end)
-        rc = reviewed_to_sql.main(["0", window_start, window_end, *dry_flag])
+        log.info("=== EVENING PHASE: ingestReviewedToMssql (%s .. %s) ===", window_start, window_end)
+        rc = ingestReviewedToMssql.main(["0", window_start, window_end, *dry_flag])
         if rc == 2:
-            log.warning("reviewed_to_sql completed with partial validation issues (see Sync Errors tab)")
+            log.warning("ingestReviewedToMssql completed with partial validation issues (see Sync Errors tab)")
             if not dry_run:
                 _record_status("evening", "passed")
             return 0
         if not dry_run:
             _record_status("evening", "passed" if rc == 0 else "failed")
         if rc != 0:
-            log.error("reviewed_to_sql failed with exit code %d", rc)
+            log.error("ingestReviewedToMssql failed with exit code %d", rc)
             return rc
 
     return 0

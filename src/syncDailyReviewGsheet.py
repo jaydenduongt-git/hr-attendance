@@ -26,7 +26,7 @@ from src.common import RunLog, create_mssql_engine, current_user, load_env, pg_u
 load_env(__file__)
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-LOCK_PATH = SCRIPT_DIR / "daily_review.lock"
+LOCK_PATH = SCRIPT_DIR / "syncDailyReviewGsheet.lock"
 SCRIPT_NAME = Path(__file__).name
 TARGET_TABLE = "tbl_attendanceSchedDailyReview"
 

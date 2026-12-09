@@ -10,7 +10,7 @@
   <array>
     <string>/Library/Developer/CommandLineTools/usr/bin/python3</string>
     <string>-m</string>
-    <string>src.run_daily</string>
+    <string>src.runAttendanceDaily</string>
     <string>--phase</string>
     <string>morning</string>
   </array>

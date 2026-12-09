@@ -836,6 +836,7 @@ def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, en
         subtitle=subtitle,
     )
     _style_business_rules_sheet(rules_ws, subtitle=subtitle)
+    rules_ws.sheet_state = "hidden"
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(out_path)

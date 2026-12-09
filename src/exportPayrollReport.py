@@ -726,6 +726,69 @@ def _style_action_items_sheet(ws, action_df: pd.DataFrame, *, title: str, subtit
     ws.column_dimensions["H"].width = 22
 
 
+def _style_business_rules_sheet(ws, *, subtitle: str) -> None:
+    """Populate the Vietnamese 'Quy Tắc Nghiệp Vụ' tab at the end of the attendance workbook."""
+    ws.views.sheetView[0].showGridLines = False
+    _attach_logo(ws)
+    ws.row_dimensions[1].height = 24
+    ws.row_dimensions[2].height = 18
+
+    ws["B1"] = "PHÚ MINH KHANG — QUY TẮC NGHIỆP VỤ CHẤM CÔNG & TÍNH LƯƠNG"
+    ws["B1"].font = Font(name="Arial", size=13, bold=True, color="1B4332")
+    ws["B2"] = subtitle
+    ws["B2"].font = Font(name="Arial", size=9, italic=True, color="4B5563")
+
+    widths = [7.0, 24.0, 24.0, 44.0, 56.0, 24.0]
+    for idx, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(idx)].width = w
+
+    sec_fill = PatternFill("solid", fgColor="2D6A4F")
+    hdr_fill = PatternFill("solid", fgColor="1B4332")
+    zebra_fill = PatternFill("solid", fgColor="F5F8F6")
+    white_fill = PatternFill("solid", fgColor="FFFFFF")
+    thin_side = Side(style="thin", color="D1D5DB")
+    border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    row = 4
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=6)
+    sec = ws.cell(row=row, column=1, value="MA TRẬN QUY TẮC NGHIỆP VỤ & ĐIỀU KIỆN TRUY VẤN (CHẤM CÔNG)")
+    sec.fill = sec_fill
+    sec.font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+    sec.alignment = Alignment(vertical="center", horizontal="left")
+    ws.row_dimensions[row].height = 22
+    row += 1
+
+    headers = ["STT", "Nhóm Quy Tắc", "Trường / Chỉ Tiêu", "Ý Nghĩa Nghiệp Vụ", "Điều Kiện / Công Thức SQL", "Nguồn Dữ Liệu"]
+    ws.row_dimensions[row].height = 24
+    for col_idx, hdr in enumerate(headers, start=1):
+        c = ws.cell(row=row, column=col_idx, value=hdr)
+        c.fill = hdr_fill
+        c.font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+        c.alignment = Alignment(vertical="center", horizontal="center", wrap_text=True)
+        c.border = border
+    row += 1
+
+    rules = [
+        ("Phạm Vi & Lọc Dữ Liệu", "Kỳ chấm công", "Chỉ lấy dữ liệu chấm công trong khoảng ngày bắt đầu đến ngày kết thúc.", "attendanceDate BETWEEN :start_date AND :end_date", "dbo.tbl_AttendancePayrollFinal"),
+        ("Tính Toán Chỉ Số", "Tổng hợp theo nhân viên", "Nhóm theo Mã Nhân Viên bất biến để tránh tách dòng khi đổi tên hiển thị.", "GROUP BY Mã Nhân Viên (canonical employeeNum)", "exportPayrollReport.py"),
+        ("Cảnh Báo & Phân Loại", "Cờ chấm công (Flag)", "Đánh dấu ngoại lệ khi trạng thái không thuộc nhóm 2 lần hoặc 4 lần quẹt chuẩn.", "flagStatus NOT IN ('Paired Punches', '4 Punches')", "dbo.tbl_AttendancePayrollFinal"),
+        ("Tính Toán Chỉ Số", "Giờ làm & Tăng ca", "Tổng hợp số công, giờ tiêu chuẩn, giờ tăng ca và phút đi trễ theo ngày công.", "SUM(workUnits), SUM(standardHours), SUM(otHours), SUM(lateMinutes)", "dbo.tbl_AttendancePayrollFinal"),
+        ("Sắp Xếp & Khử Trùng", "Thứ tự hiển thị", "Sắp xếp chi tiết theo ngày làm việc, chi nhánh, phòng ban và mã nhân viên.", "ORDER BY attendanceDate, branch, department, employeeNum", "DETAIL_SQL"),
+    ]
+    body_font = Font(name="Arial", size=9.5, color="111827")
+    code_font = Font(name="Consolas", size=9, color="1E293B")
+    for idx, (rtype, field_name, meaning, cond, src) in enumerate(rules, start=1):
+        fill = zebra_fill if idx % 2 == 0 else white_fill
+        ws.row_dimensions[row].height = 28
+        for col_idx, val in enumerate([idx, rtype, field_name, meaning, cond, src], start=1):
+            c = ws.cell(row=row, column=col_idx, value=val)
+            c.fill = fill
+            c.font = code_font if col_idx == 5 else body_font
+            c.border = border
+            c.alignment = Alignment(vertical="top", horizontal="center" if col_idx == 1 else "left", wrap_text=True)
+        row += 1
+
+
 def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, end_date: str) -> Path:
     """Create a branded 5-sheet PMK_THEME Excel workbook with Dashboard at the end."""
     wb = Workbook()
@@ -735,6 +798,7 @@ def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, en
     detail_ws = wb.create_sheet(title="Daily Detail")
     action_ws = wb.create_sheet(title="Action Items")
     dash_ws = wb.create_sheet(title="Dashboard")
+    rules_ws = wb.create_sheet(title="Quy Tắc Nghiệp Vụ")
 
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     subtitle = f"Period: {start_date} to {end_date} | Generated: {stamp} | Source: dbo.tbl_AttendancePayrollFinal"
@@ -771,6 +835,7 @@ def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, en
         title="PHÚ MINH KHANG — ACTIONABLE PAYROLL & OPS ITEMS",
         subtitle=subtitle,
     )
+    _style_business_rules_sheet(rules_ws, subtitle=subtitle)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(out_path)

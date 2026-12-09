@@ -139,7 +139,7 @@ class ExportReportTests(unittest.TestCase):
             wb = load_workbook(out)
             self.assertEqual(
                 wb.sheetnames,
-                ["Summary by Employee", "Detail by Employee", "Daily Detail", "Action Items", "Dashboard"],
+                ["Summary by Employee", "Detail by Employee", "Daily Detail", "Action Items", "Dashboard", "Quy Tắc Nghiệp Vụ"],
             )
             for name in wb.sheetnames:
                 self.assertEqual(len(wb[name]._images), 1, f"Missing logo on sheet {name}")

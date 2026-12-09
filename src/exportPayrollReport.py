@@ -789,8 +789,15 @@ def _style_business_rules_sheet(ws, *, subtitle: str) -> None:
         row += 1
 
 
-def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, end_date: str) -> Path:
-    """Create a branded 5-sheet PMK_THEME Excel workbook with Dashboard at the end."""
+def export_workbook(
+    detail_df: pd.DataFrame,
+    out_path: Path,
+    start_date: str,
+    end_date: str,
+    *,
+    include_business_rules: bool = True,
+) -> Path:
+    """Create a branded PMK_THEME Excel workbook with optional hidden 'Quy Tắc Nghiệp Vụ' tab."""
     wb = Workbook()
     summary_ws = wb.active
     summary_ws.title = "Summary by Employee"
@@ -798,7 +805,7 @@ def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, en
     detail_ws = wb.create_sheet(title="Daily Detail")
     action_ws = wb.create_sheet(title="Action Items")
     dash_ws = wb.create_sheet(title="Dashboard")
-    rules_ws = wb.create_sheet(title="Quy Tắc Nghiệp Vụ")
+    rules_ws = wb.create_sheet(title="Quy Tắc Nghiệp Vụ") if include_business_rules else None
 
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     subtitle = f"Period: {start_date} to {end_date} | Generated: {stamp} | Source: dbo.tbl_AttendancePayrollFinal"
@@ -835,8 +842,9 @@ def export_workbook(detail_df: pd.DataFrame, out_path: Path, start_date: str, en
         title="PHÚ MINH KHANG — ACTIONABLE PAYROLL & OPS ITEMS",
         subtitle=subtitle,
     )
-    _style_business_rules_sheet(rules_ws, subtitle=subtitle)
-    rules_ws.sheet_state = "hidden"
+    if rules_ws is not None:
+        _style_business_rules_sheet(rules_ws, subtitle=subtitle)
+        rules_ws.sheet_state = "hidden"
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(out_path)

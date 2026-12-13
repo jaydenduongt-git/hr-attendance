@@ -43,6 +43,13 @@ def clean(value: object) -> str:
     return " ".join(text_val.split())
 
 
+def sanitize_spreadsheet_cell(value: object) -> object:
+    """Neutralize OWASP CSV/Excel formula injection on untrusted string cells."""
+    if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return f"'{value}"
+    return value
+
+
 def remove_accents(value: str) -> str:
     """Strip Vietnamese diacritics and normalize Đ/đ -> D/d (for shift codes only)."""
     if not value:

@@ -126,6 +126,12 @@ DEC_COLS = {
     "Giờ Vào Trễ",
     "Giờ Ra Sớm",
 }
+DETAIL_MINUTE_TO_HOUR_COLS = {
+    "Tổng Số Phút Làm": "Tổng Giờ Làm",
+    "Tổng Số Phút OT": "Tổng Giờ OT",
+    "Tổng Số Phút - Ca Ngày": "Giờ Ca Ngày",
+    "Tổng Số Phút - Ca Đêm": "Giờ Ca Đêm",
+}
 
 
 def build_summary_df(detail_df: pd.DataFrame, *, period_label: str = "") -> pd.DataFrame:
@@ -573,8 +579,18 @@ def _build_dashboard_sheet(ws, summary_df: pd.DataFrame, detail_df: pd.DataFrame
         ws.column_dimensions[get_column_letter(col_idx)].width = width
 
 
+def _prepare_detail_hours_df(detail_df: pd.DataFrame) -> pd.DataFrame:
+    """Return a copy of detail_df with the 4 minute columns converted to full-precision hours."""
+    rollup_df = detail_df.copy()
+    for src_col in DETAIL_MINUTE_TO_HOUR_COLS:
+        if src_col in rollup_df.columns:
+            rollup_df[src_col] = pd.to_numeric(rollup_df[src_col], errors="coerce") / 60.0
+    return rollup_df.rename(columns=DETAIL_MINUTE_TO_HOUR_COLS)
+
+
 def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, subtitle: str) -> None:
     """Render an outline-grouped sheet: each employee has a SUBTOTAL rollup row above their shift rows."""
+    detail_df = _prepare_detail_hours_df(detail_df)
     ws.views.sheetView[0].showGridLines = False
     ws.sheet_properties.tabColor = "0A7E5A"
     ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
@@ -607,10 +623,10 @@ def _style_employee_rollup_sheet(ws, detail_df: pd.DataFrame, *, title: str, sub
     sum_cols = {
         "Vào Trễ",
         "Ra Sớm",
-        "Tổng Số Phút Làm",
-        "Tổng Số Phút OT",
-        "Tổng Số Phút - Ca Ngày",
-        "Tổng Số Phút - Ca Đêm",
+        "Tổng Giờ Làm",
+        "Tổng Giờ OT",
+        "Giờ Ca Ngày",
+        "Giờ Ca Đêm",
         "Công",
     }
     col_map = {name: idx for idx, name in enumerate(headers, start=1)}
@@ -789,6 +805,251 @@ def _style_business_rules_sheet(ws, *, subtitle: str) -> None:
         row += 1
 
 
+def _to_roman(num: int) -> str:
+    """Convert a positive integer to a Roman numeral for department group headers."""
+    val = num
+    parts: list[str] = []
+    for arabic, roman in ((1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")):
+        while val >= arabic:
+            parts.append(roman)
+            val -= arabic
+    return "".join(parts)
+
+
+def _iter_month_starts(start_date: str, end_date: str) -> list[date]:
+    """Return the first day of each calendar month overlapping [start_date, end_date]."""
+    s = date.fromisoformat(start_date)
+    e = date.fromisoformat(end_date)
+    if e < s:
+        s, e = e, s
+    months: list[date] = []
+    cur = date(s.year, s.month, 1)
+    end_m = date(e.year, e.month, 1)
+    while cur <= end_m:
+        months.append(cur)
+        cur = date(cur.year + 1, 1, 1) if cur.month == 12 else date(cur.year, cur.month + 1, 1)
+    return months
+
+
+def _build_tong_cong_sheet(ws, month_df: pd.DataFrame, month_start: date, *, subtitle: str) -> None:
+    """Populate the 'Tổng Công' monthly attendance matrix matching the TỔNG CÔNG 1 layout."""
+    ws.views.sheetView[0].showGridLines = False
+    ws.sheet_properties.tabColor = "0A7E5A"
+    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+
+    ws["B1"] = f"PHÚ MINH KHANG — BẢNG TỔNG CÔNG THÁNG {month_start.strftime('%m/%Y')}"
+    ws["B1"].font = TITLE_FONT
+    ws["B1"].alignment = Alignment(horizontal="left", vertical="center")
+    ws["B2"] = subtitle
+    ws["B2"].font = SUBTITLE_FONT
+    ws["B2"].alignment = Alignment(horizontal="left", vertical="center")
+    ws.row_dimensions[1].height = 32
+    ws.row_dimensions[2].height = 22
+    ws.row_dimensions[3].height = 10
+    _attach_logo(ws, size_px=76)
+
+    # Row 4: month anchor D4 and 31 daily date formulas F4..AJ4
+    ws["D4"] = month_start
+    ws["D4"].number_format = "mm/yyyy"
+    ws["D4"].font = BOLD_FONT
+    ws["D4"].alignment = Alignment(horizontal="center", vertical="center")
+    ws["F4"] = "=D4"
+    for col_idx in range(7, 37):  # G..AJ (cols 7..36)
+        prev_ltr = get_column_letter(col_idx - 1)
+        ws.cell(row=4, column=col_idx, value=f"={prev_ltr}4+1")
+    for col_idx in range(6, 37):
+        c = ws.cell(row=4, column=col_idx)
+        c.number_format = "dd/mm"
+        c.font = Font(name="Arial", size=8, color="6B7280")
+        c.alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[4].height = 16
+    ws.row_dimensions[4].hidden = True
+    ws.row_dimensions[5].height = 6
+
+    # Rows 6-8 merged headers (A..AS = 45 cols)
+    ws.row_dimensions[6].height = 24
+    ws.row_dimensions[7].height = 20
+    ws.row_dimensions[8].height = 20
+
+    fixed_headers = {
+        1: "STT",
+        2: "Mã Nhân viên",
+        3: "Họ và tên",
+        4: "Chức\n vụ",
+        5: "Chi Nhánh",
+        37: "TỔNG \nCỘNG",
+        38: "Tổng Giờ Làm",
+        39: "Giờ OT",
+        40: "Giờ Ca Ngày",
+        41: "Giờ Ca Đêm",
+        42: "Tổng Giờ OT - Lễ",
+        43: "Giờ Ca Ngày - Lễ",
+        44: "Giờ Ca Đêm - Lễ",
+        45: "Ngày Nghỉ",
+    }
+    for col_idx, label in fixed_headers.items():
+        ltr = get_column_letter(col_idx)
+        ws.merge_cells(f"{ltr}6:{ltr}8")
+        c = ws.cell(row=6, column=col_idx, value=label)
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+    ws.merge_cells("F6:AJ6")
+    ws["F6"] = "Ngày làm việc trong tháng"
+    ws["F6"].alignment = Alignment(horizontal="center", vertical="center")
+
+    for col_idx in range(6, 37):
+        ltr = get_column_letter(col_idx)
+        wd = ws.cell(
+            row=7,
+            column=col_idx,
+            value=f'=IF(MONTH({ltr}$4)=MONTH($D$4),CHOOSE(WEEKDAY({ltr}$4),"CN","Hai","Ba","Tư","Năm","Sáu","Bảy"),"")',
+        )
+        wd.alignment = Alignment(horizontal="center", vertical="center")
+        dy = ws.cell(row=8, column=col_idx, value=f'=IF(MONTH({ltr}$4)=MONTH($D$4),{ltr}$4,"")')
+        dy.number_format = "dd"
+        dy.alignment = Alignment(horizontal="center", vertical="center")
+
+    for r in (6, 7, 8):
+        for col_idx in range(1, 46):
+            cell = ws.cell(row=r, column=col_idx)
+            cell.fill = HEADER_FILL
+            cell.font = HEADER_FONT
+            cell.border = HEADER_BORDER
+
+    # Aggregate month_df per employee (preserving full-precision hours)
+    dept_fill = PatternFill("solid", fgColor="D1E7DD")
+    curr_row = 9
+    dept_header_rows: list[int] = []
+    hour_num_fmt = '#,##0.00;(#,##0.00);"-"'
+
+    if not month_df.empty:
+        work = month_df.copy()
+        work["Mã Nhân Viên"] = work["Mã Nhân Viên"].astype(str).str.strip().str.upper()
+        for col_name in ("Tên Nhân Viên", "Chức Vụ", "Chi Nhánh", "Phòng Ban"):
+            work[col_name] = work[col_name].fillna("").astype(str).str.strip()
+        for min_col in DETAIL_MINUTE_TO_HOUR_COLS:
+            work[min_col] = pd.to_numeric(work[min_col], errors="coerce").fillna(0.0)
+
+        work["Phòng Ban"] = work["Phòng Ban"].replace("", "CHƯA PHÂN BỘ PHẬN")
+        emp_rows: list[dict[str, object]] = []
+        for (dept, emp_id), grp in work.groupby(["Phòng Ban", "Mã Nhân Viên"], sort=False, dropna=False):
+            branch = next((v for v in grp["Chi Nhánh"] if v), "")
+            role = next((v for v in grp["Chức Vụ"] if v), "")
+            name = next((v for v in grp["Tên Nhân Viên"] if v), "")
+            emp_rows.append(
+                {
+                    "dept": dept,
+                    "emp_id": emp_id,
+                    "name": name,
+                    "role": role,
+                    "branch": branch,
+                    "work_hrs": float(grp["Tổng Số Phút Làm"].sum()) / 60.0,
+                    "ot_hrs": float(grp["Tổng Số Phút OT"].sum()) / 60.0,
+                    "day_hrs": float(grp["Tổng Số Phút - Ca Ngày"].sum()) / 60.0,
+                    "night_hrs": float(grp["Tổng Số Phút - Ca Đêm"].sum()) / 60.0,
+                }
+            )
+        emp_df = pd.DataFrame(emp_rows)
+
+        for dept_idx, (dept_name, dgrp) in enumerate(emp_df.groupby("dept", sort=True), start=1):
+            dept_row = curr_row
+            dept_header_rows.append(dept_row)
+            emp_start = dept_row + 1
+            emp_end = dept_row + len(dgrp)
+
+            ws.row_dimensions[dept_row].height = 24
+            ws.merge_cells(f"B{dept_row}:AJ{dept_row}")
+            ws.cell(row=dept_row, column=1, value=_to_roman(dept_idx)).alignment = Alignment(
+                horizontal="center", vertical="center"
+            )
+            dept_label = dept_name if dept_name == "CHƯA PHÂN BỘ PHẬN" else f"BỘ PHẬN {dept_name}"
+            ws.cell(row=dept_row, column=2, value=dept_label).alignment = Alignment(
+                horizontal="left", vertical="center", indent=1
+            )
+            for col_idx in range(1, 46):
+                c = ws.cell(row=dept_row, column=col_idx)
+                c.fill = dept_fill
+                c.font = ROLLUP_FONT
+                c.border = ROLLUP_BORDER
+            ws.cell(row=dept_row, column=37, value=f"=SUM(AK{emp_start}:AK{emp_end})").number_format = hour_num_fmt
+            for col_idx in range(38, 42):
+                ltr = get_column_letter(col_idx)
+                c = ws.cell(row=dept_row, column=col_idx, value=f"=SUM({ltr}{emp_start}:{ltr}{emp_end})")
+                c.number_format = hour_num_fmt
+                c.alignment = Alignment(horizontal="right", vertical="center", indent=1)
+            ws.cell(row=dept_row, column=37).alignment = Alignment(horizontal="right", vertical="center", indent=1)
+
+            curr_row = emp_start
+            for stt, (_, erow) in enumerate(dgrp.iterrows(), start=1):
+                ws.row_dimensions[curr_row].height = 22
+                row_fill = ZEBRA_FILL if stt % 2 == 0 else WHITE_FILL
+                vals = {
+                    1: stt,
+                    2: erow["emp_id"],
+                    3: erow["name"],
+                    4: erow["role"],
+                    5: erow["branch"],
+                    37: f"=SUM(F{curr_row}:AJ{curr_row})",
+                    38: erow["work_hrs"],
+                    39: erow["ot_hrs"],
+                    40: erow["day_hrs"],
+                    41: erow["night_hrs"],
+                }
+                for col_idx in range(1, 46):
+                    c = ws.cell(row=curr_row, column=col_idx, value=vals.get(col_idx))
+                    c.fill = row_fill
+                    c.font = BODY_FONT
+                    c.border = CELL_BORDER
+                    if col_idx in (1, 2, 4, 5):
+                        c.alignment = Alignment(horizontal="center", vertical="center")
+                    elif col_idx == 3:
+                        c.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+                    elif col_idx >= 37:
+                        c.number_format = hour_num_fmt
+                        c.alignment = Alignment(horizontal="right", vertical="center", indent=1)
+                    else:
+                        c.number_format = hour_num_fmt
+                        c.alignment = Alignment(horizontal="center", vertical="center")
+                curr_row += 1
+
+    # Grand total row
+    tot_row = curr_row
+    ws.row_dimensions[tot_row].height = 26
+    ws.merge_cells(f"A{tot_row}:E{tot_row}")
+    ws.cell(row=tot_row, column=1, value="TỔNG CỘNG").alignment = Alignment(
+        horizontal="center", vertical="center"
+    )
+    for col_idx in range(1, 46):
+        c = ws.cell(row=tot_row, column=col_idx)
+        c.fill = TOTAL_FILL
+        c.font = ROLLUP_FONT
+        c.border = TOTAL_BORDER
+    for col_idx in range(37, 42):
+        ltr = get_column_letter(col_idx)
+        c = ws.cell(row=tot_row, column=col_idx)
+        if dept_header_rows:
+            refs = ",".join(f"{ltr}{r}" for r in dept_header_rows)
+            c.value = f"=SUM({refs})"
+        else:
+            c.value = 0
+        c.number_format = hour_num_fmt
+        c.alignment = Alignment(horizontal="right", vertical="center", indent=1)
+
+    # Signature footer
+    sig_row = tot_row + 2
+    ws.cell(row=sig_row, column=3, value="P.HCNS").font = BOLD_FONT
+    ws.cell(row=sig_row, column=15, value="Xét duyệt").font = BOLD_FONT
+    ws.cell(row=sig_row, column=30, value="Ngày …… tháng …… năm ……").font = BODY_FONT
+
+    ws.freeze_panes = "F9"
+    col_widths = {1: 6, 2: 14, 3: 24, 4: 15, 5: 12, 37: 12, 38: 14, 39: 12, 40: 13, 41: 13, 42: 15, 43: 15, 44: 15, 45: 12}
+    for col_idx in range(1, 46):
+        ws.column_dimensions[get_column_letter(col_idx)].width = col_widths.get(col_idx, 5.5)
+
+
 def export_workbook(
     detail_df: pd.DataFrame,
     out_path: Path,
@@ -805,6 +1066,13 @@ def export_workbook(
     detail_ws = wb.create_sheet(title="Daily Detail")
     action_ws = wb.create_sheet(title="Action Items")
     dash_ws = wb.create_sheet(title="Dashboard")
+
+    months = _iter_month_starts(start_date, end_date)
+    tong_cong_sheets: list[tuple[date, object]] = []
+    for m in months:
+        tc_title = "Tổng Công" if len(months) == 1 else f"Tổng Công {m.strftime('%Y-%m')}"
+        tong_cong_sheets.append((m, wb.create_sheet(title=tc_title)))
+
     rules_ws = wb.create_sheet(title="Quy Tắc Nghiệp Vụ") if include_business_rules else None
 
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -842,6 +1110,17 @@ def export_workbook(
         title="PHÚ MINH KHANG — ACTIONABLE PAYROLL & OPS ITEMS",
         subtitle=subtitle,
     )
+    if not detail_df.empty and "Ngày Làm" in detail_df.columns:
+        parsed_dates = pd.to_datetime(detail_df["Ngày Làm"], errors="coerce")
+    else:
+        parsed_dates = pd.Series(dtype="datetime64[ns]")
+    for m, tc_ws in tong_cong_sheets:
+        if not detail_df.empty and not parsed_dates.empty:
+            mask = (parsed_dates.dt.year == m.year) & (parsed_dates.dt.month == m.month)
+            month_df = detail_df.loc[mask]
+        else:
+            month_df = detail_df.iloc[0:0]
+        _build_tong_cong_sheet(tc_ws, month_df, m, subtitle=subtitle)
     if rules_ws is not None:
         _style_business_rules_sheet(rules_ws, subtitle=subtitle)
         rules_ws.sheet_state = "hidden"

@@ -139,7 +139,15 @@ class ExportReportTests(unittest.TestCase):
             wb = load_workbook(out)
             self.assertEqual(
                 wb.sheetnames,
-                ["Summary by Employee", "Detail by Employee", "Daily Detail", "Action Items", "Dashboard", "Quy Tắc Nghiệp Vụ"],
+                [
+                    "Summary by Employee",
+                    "Detail by Employee",
+                    "Daily Detail",
+                    "Action Items",
+                    "Dashboard",
+                    "Tổng Công",
+                    "Quy Tắc Nghiệp Vụ",
+                ],
             )
             for name in wb.sheetnames:
                 self.assertEqual(len(wb[name]._images), 1, f"Missing logo on sheet {name}")
@@ -148,7 +156,162 @@ class ExportReportTests(unittest.TestCase):
             self.assertEqual(wb["Detail by Employee"]["A5"].value, "1 shifts")
             self.assertEqual(wb["Detail by Employee"].row_dimensions[6].outlineLevel, 1)
             self.assertEqual(wb["Detail by Employee"]["A7"].value, "GRAND TOTAL")
+            # Detail by Employee converts the 4 minute columns to hours with 2 decimals
+            det_ws = wb["Detail by Employee"]
+            self.assertEqual(
+                [det_ws.cell(4, c).value for c in range(17, 21)],
+                ["Tổng Giờ Làm", "Tổng Giờ OT", "Giờ Ca Ngày", "Giờ Ca Đêm"],
+            )
+            for col_idx, expected_val in ((17, 8.0), (18, 0.0), (19, 8.0), (20, 0.0)):
+                self.assertAlmostEqual(float(det_ws.cell(6, col_idx).value), expected_val)
+                self.assertIn("#,##0.00", det_ws.cell(6, col_idx).number_format)
+                col_ltr = det_ws.cell(5, col_idx).column_letter
+                self.assertEqual(det_ws.cell(5, col_idx).value, f"=SUBTOTAL(9,{col_ltr}6:{col_ltr}6)")
+                self.assertEqual(det_ws.cell(7, col_idx).value, f"=SUBTOTAL(9,{col_ltr}5:{col_ltr}6)")
+            # Daily Detail remains in original minutes
             self.assertEqual(wb["Daily Detail"]["D5"].value, "PMK001")
+            self.assertEqual(wb["Daily Detail"].cell(4, 17).value, "Tổng Số Phút Làm")
+            self.assertEqual(wb["Daily Detail"].cell(5, 17).value, 480)
+            # Summary by Employee remains unchanged (8.00 hours)
+            self.assertAlmostEqual(float(wb["Summary by Employee"]["J5"].value), 8.0)
+            # Tổng Công layout & populated AL:AO, blank F:AJ and AP:AS
+            tc_ws = wb["Tổng Công"]
+            self.assertTrue(tc_ws.row_dimensions[4].hidden)
+            self.assertEqual(tc_ws["A6"].value, "STT")
+            self.assertEqual(tc_ws["AK6"].value, "TỔNG \nCỘNG")
+            self.assertEqual(tc_ws["AM6"].value, "Giờ OT")
+            self.assertEqual(tc_ws["AQ6"].value, "Giờ Ca Ngày - Lễ")
+            self.assertEqual(tc_ws["AS6"].value, "Ngày Nghỉ")
+            self.assertEqual(tc_ws["A9"].value, "I")
+            self.assertEqual(tc_ws["B9"].value, "BỘ PHẬN KHO")
+            self.assertEqual(tc_ws["B10"].value, "PMK001")
+            for c_idx in range(6, 37):
+                self.assertIsNone(tc_ws.cell(10, c_idx).value)
+            for c_idx in range(42, 46):
+                self.assertIsNone(tc_ws.cell(10, c_idx).value)
+            self.assertEqual(tc_ws["AK10"].value, "=SUM(F10:AJ10)")
+            self.assertAlmostEqual(float(tc_ws["AL10"].value), 8.0)
+            self.assertAlmostEqual(float(tc_ws["AM10"].value), 0.0)
+            self.assertAlmostEqual(float(tc_ws["AN10"].value), 8.0)
+            self.assertAlmostEqual(float(tc_ws["AO10"].value), 0.0)
+            self.assertEqual(tc_ws["A11"].value, "TỔNG CỘNG")
+
+    def test_detail_hours_precision_and_multimonth_tong_cong(self) -> None:
+        from datetime import time
+        from pathlib import Path
+        import tempfile
+
+        from openpyxl import load_workbook
+        import pandas as pd
+
+        from src.exportPayrollReport import export_workbook
+
+        rows = [
+            {
+                "Ngày Làm": date(2026, 11, 2),
+                "Chi Nhánh": "CN1",
+                "Mã Chấm Công": "101",
+                "Mã Nhân Viên": "PMK001",
+                "Tên Nhân Viên": "Nguyen Van A",
+                "Phòng Ban": "KHO",
+                "Chức Vụ": "NV",
+                "Ca": f"CA{i}",
+                "Giờ Ca Bắt Đầu": time(8, 0),
+                "Giờ Ca Kết Thúc": time(17, 0),
+                "Chấm Lần 1": time(8, 0),
+                "Chấm Lần 2": time(8, 20),
+                "Chấm Lần 3": None,
+                "Chấm Lần 4": None,
+                "Vào Trễ": 0,
+                "Ra Sớm": 0,
+                "Tổng Số Phút Làm": 20,
+                "Tổng Số Phút OT": 15,
+                "Tổng Số Phút - Ca Ngày": 20,
+                "Tổng Số Phút - Ca Đêm": 0,
+                "Công": 0.0,
+                "Trạng Thái Chấm Công": "Paired Punches",
+            }
+            for i in range(1, 4)
+        ]
+        # Same employee works in a second department in Nov and in Dec
+        rows.append(
+            {
+                "Ngày Làm": date(2026, 11, 3),
+                "Chi Nhánh": "CN2",
+                "Mã Chấm Công": "101",
+                "Mã Nhân Viên": "PMK001",
+                "Tên Nhân Viên": "Nguyen Van A",
+                "Phòng Ban": "VAN_HANH",
+                "Chức Vụ": "NV",
+                "Ca": "CA1",
+                "Giờ Ca Bắt Đầu": time(8, 0),
+                "Giờ Ca Kết Thúc": time(10, 0),
+                "Chấm Lần 1": time(8, 0),
+                "Chấm Lần 2": time(10, 0),
+                "Chấm Lần 3": None,
+                "Chấm Lần 4": None,
+                "Vào Trễ": 0,
+                "Ra Sớm": 0,
+                "Tổng Số Phút Làm": 120,
+                "Tổng Số Phút OT": 0,
+                "Tổng Số Phút - Ca Ngày": 60,
+                "Tổng Số Phút - Ca Đêm": 60,
+                "Công": 0.5,
+                "Trạng Thái Chấm Công": "Paired Punches",
+            }
+        )
+        rows.append(
+            {
+                "Ngày Làm": date(2026, 12, 5),
+                "Chi Nhánh": "CN1",
+                "Mã Chấm Công": "101",
+                "Mã Nhân Viên": "PMK001",
+                "Tên Nhân Viên": "Nguyen Van A",
+                "Phòng Ban": "",
+                "Chức Vụ": "NV",
+                "Ca": "CA1",
+                "Giờ Ca Bắt Đầu": time(8, 0),
+                "Giờ Ca Kết Thúc": time(12, 0),
+                "Chấm Lần 1": time(8, 0),
+                "Chấm Lần 2": time(12, 0),
+                "Chấm Lần 3": None,
+                "Chấm Lần 4": None,
+                "Vào Trễ": 0,
+                "Ra Sớm": 0,
+                "Tổng Số Phút Làm": 240,
+                "Tổng Số Phút OT": 0,
+                "Tổng Số Phút - Ca Ngày": 240,
+                "Tổng Số Phút - Ca Đêm": 0,
+                "Công": 0.5,
+                "Trạng Thái Chấm Công": "Paired Punches",
+            }
+        )
+        df = pd.DataFrame(rows)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = export_workbook(df, Path(tmp) / "multi.xlsx", "2026-11-01", "2026-12-15")
+            wb = load_workbook(out)
+            self.assertIn("Tổng Công 2026-11", wb.sheetnames)
+            self.assertIn("Tổng Công 2026-12", wb.sheetnames)
+            for name in ("Tổng Công 2026-11", "Tổng Công 2026-12"):
+                self.assertEqual(len(wb[name]._images), 1)
+            # Detail by Employee stores full-precision float hours (20 min -> 0.3333...)
+            self.assertAlmostEqual(float(wb["Detail by Employee"].cell(6, 17).value), 1.0 / 3.0, places=4)
+            tc_nov = wb["Tổng Công 2026-11"]
+            self.assertEqual(tc_nov["A9"].value, "I")
+            self.assertEqual(tc_nov["B9"].value, "BỘ PHẬN KHO")
+            self.assertEqual(tc_nov["A10"].value, 1)
+            self.assertAlmostEqual(float(tc_nov["AL10"].value), 1.0)
+            self.assertAlmostEqual(float(tc_nov["AM10"].value), 0.75)
+            self.assertEqual(tc_nov["A11"].value, "II")
+            self.assertEqual(tc_nov["B11"].value, "BỘ PHẬN VAN_HANH")
+            self.assertEqual(tc_nov["A12"].value, 1)
+            self.assertAlmostEqual(float(tc_nov["AL12"].value), 2.0)
+            self.assertAlmostEqual(float(tc_nov["AO12"].value), 1.0)
+            self.assertEqual(tc_nov["AL13"].value, "=SUM(AL9,AL11)")
+            tc_dec = wb["Tổng Công 2026-12"]
+            self.assertEqual(tc_dec["B9"].value, "CHƯA PHÂN BỘ PHẬN")
+            self.assertAlmostEqual(float(tc_dec["AL10"].value), 4.0)
+            self.assertEqual(tc_dec["A11"].value, "TỔNG CỘNG")
 
     def test_build_summary_groups_same_employee_num_across_name_variants(self) -> None:
         import pandas as pd

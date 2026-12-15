@@ -864,28 +864,31 @@ def _build_tong_cong_sheet(
     ws.page_setup.fitToHeight = 0
     ws.sheet_properties.pageSetUpPr.fitToPage = True
 
-    ws["B1"] = f"PHÚ MINH KHANG — BẢNG TỔNG CÔNG THÁNG {month_start.strftime('%m/%Y')}"
-    ws["B1"].font = TITLE_FONT
-    ws["B1"].alignment = Alignment(horizontal="left", vertical="center")
-    ws["B2"] = subtitle
-    ws["B2"].font = SUBTITLE_FONT
-    ws["B2"].alignment = Alignment(horizontal="left", vertical="center")
+    ws.merge_cells("C1:AJ1")
+    ws["C1"] = f"PHÚ MINH KHANG — BẢNG TỔNG CÔNG THÁNG {month_start.strftime('%m/%Y')}"
+    ws["C1"].font = TITLE_FONT
+    ws["C1"].alignment = Alignment(horizontal="left", vertical="center")
+    ws.merge_cells("C2:AJ2")
+    ws["C2"] = subtitle
+    ws["C2"].font = SUBTITLE_FONT
+    ws["C2"].alignment = Alignment(horizontal="left", vertical="center")
     ws.row_dimensions[1].height = 32
     ws.row_dimensions[2].height = 22
     ws.row_dimensions[3].height = 20
-    _attach_logo(ws, size_px=76)
+    _attach_logo(ws, size_px=58)
 
-    # Row 3: Color-coded legend for F:AJ daily cells
+    # Row 3: Compact color-coded legend for F:AJ daily cells
     legend_font = Font(name="Arial", size=9, bold=True, color="1B4332")
     legend_text_font = Font(name="Arial", size=9, color="1F2937")
     legend_border = Border(left=H_LIGHT, right=H_LIGHT, top=H_LIGHT, bottom=H_LIGHT)
+    ws.merge_cells("F3:G3")
     ws["F3"] = "Chú thích:"
     ws["F3"].font = legend_font
     ws["F3"].alignment = Alignment(horizontal="left", vertical="center")
     legend_items = [
-        (8, 9, 13, LATE_FILL, legend_border, "Đi trễ ≥ 5 phút"),
-        (15, 16, 21, MULTI_BRANCH_FILL, legend_border, "Chấm ≥ 2 chi nhánh/ngày"),
-        (23, 24, 31, MULTI_BRANCH_FILL, LATE_MULTI_BORDER, "Cả hai (≥ 2 chi nhánh & trễ ≥ 5p)"),
+        (8, 9, 11, LATE_FILL, legend_border, "Đi trễ ≥ 5 phút"),
+        (12, 13, 16, MULTI_BRANCH_FILL, legend_border, "≥ 2 chi nhánh/ngày"),
+        (17, 18, 22, MULTI_BRANCH_FILL, LATE_MULTI_BORDER, "Cả hai (trễ ≥ 5p & ≥ 2 CN)"),
     ]
     for swatch_col, text_start, text_end, fill_style, border_style, label in legend_items:
         sc = ws.cell(row=3, column=swatch_col, value="")

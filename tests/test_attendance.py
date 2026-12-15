@@ -370,6 +370,107 @@ class ExportReportTests(unittest.TestCase):
         self.assertEqual(float(summary.iloc[0]["Tổng Công"]), 2.0)
         self.assertEqual(float(summary.iloc[0]["Tổng Giờ Làm"]), 16.0)
 
+    def test_tong_cong_highlights_late_and_multibranch(self) -> None:
+        from pathlib import Path
+        import tempfile
+
+        import openpyxl
+        import pandas as pd
+
+        from src.exportPayrollReport import LATE_FILL, MULTI_BRANCH_FILL, export_workbook
+
+        df = pd.DataFrame(
+            [
+                {
+                    "Ngày Làm": date(2026, 12, 1),
+                    "Chi Nhánh": "CN1",
+                    "Mã Chấm Công": "10",
+                    "Mã Nhân Viên": "PMK00010",
+                    "Tên Nhân Viên": "Nguyen Van A",
+                    "Phòng Ban": "Kho",
+                    "Chức Vụ": "NV",
+                    "Ca": "CA1",
+                    "Giờ Ca Bắt Đầu": "08:00:00",
+                    "Giờ Ca Kết Thúc": "17:00:00",
+                    "Chấm Lần 1": "08:06:00",
+                    "Chấm Lần 2": "17:00:00",
+                    "Chấm Lần 3": None,
+                    "Chấm Lần 4": None,
+                    "Vào Trễ": 6,
+                    "Ra Sớm": 0,
+                    "Tổng Số Phút Làm": 534,
+                    "Tổng Số Phút OT": 54,
+                    "Tổng Số Phút - Ca Ngày": 480,
+                    "Tổng Số Phút - Ca Đêm": 0,
+                    "Công": 1.0,
+                    "Trạng Thái Chấm Công": "Paired Punches",
+                },
+                {
+                    "Ngày Làm": date(2026, 12, 2),
+                    "Chi Nhánh": "CN1",
+                    "Mã Chấm Công": "10",
+                    "Mã Nhân Viên": "PMK00010",
+                    "Tên Nhân Viên": "Nguyen Van A",
+                    "Phòng Ban": "Kho",
+                    "Chức Vụ": "NV",
+                    "Ca": "CA1",
+                    "Giờ Ca Bắt Đầu": "08:00:00",
+                    "Giờ Ca Kết Thúc": "17:00:00",
+                    "Chấm Lần 1": "08:00:00",
+                    "Chấm Lần 2": "17:00:00",
+                    "Chấm Lần 3": None,
+                    "Chấm Lần 4": None,
+                    "Vào Trễ": 0,
+                    "Ra Sớm": 0,
+                    "Tổng Số Phút Làm": 540,
+                    "Tổng Số Phút OT": 60,
+                    "Tổng Số Phút - Ca Ngày": 480,
+                    "Tổng Số Phút - Ca Đêm": 0,
+                    "Công": 1.0,
+                    "Trạng Thái Chấm Công": "Paired Punches",
+                },
+                {
+                    "Ngày Làm": date(2026, 12, 3),
+                    "Chi Nhánh": "CN1",
+                    "Mã Chấm Công": "10",
+                    "Mã Nhân Viên": "PMK00010",
+                    "Tên Nhân Viên": "Nguyen Van A",
+                    "Phòng Ban": "Kho",
+                    "Chức Vụ": "NV",
+                    "Ca": "CA1",
+                    "Giờ Ca Bắt Đầu": "08:00:00",
+                    "Giờ Ca Kết Thúc": "17:00:00",
+                    "Chấm Lần 1": "08:10:00",
+                    "Chấm Lần 2": "17:00:00",
+                    "Chấm Lần 3": None,
+                    "Chấm Lần 4": None,
+                    "Vào Trễ": 10,
+                    "Ra Sớm": 0,
+                    "Tổng Số Phút Làm": 530,
+                    "Tổng Số Phút OT": 50,
+                    "Tổng Số Phút - Ca Ngày": 480,
+                    "Tổng Số Phút - Ca Đêm": 0,
+                    "Công": 1.0,
+                    "Trạng Thái Chấm Công": "Paired Punches",
+                },
+            ]
+        )
+        with tempfile.TemporaryDirectory() as td:
+            out = export_workbook(
+                df,
+                Path(td) / "test.xlsx",
+                "2026-12-01",
+                "2026-12-31",
+                multi_branch_days={("PMK00010", date(2026, 12, 2)), ("PMK00010", date(2026, 12, 3))},
+            )
+            wb = openpyxl.load_workbook(out)
+            ws = wb["Tổng Công"]
+            # Row 9 is dept header, Row 10 is PMK00010; F=day 1, G=day 2, H=day 3
+            self.assertEqual(ws["F10"].fill.fgColor.rgb, LATE_FILL.fgColor.rgb)
+            self.assertEqual(ws["G10"].fill.fgColor.rgb, MULTI_BRANCH_FILL.fgColor.rgb)
+            self.assertEqual(ws["H10"].fill.fgColor.rgb, MULTI_BRANCH_FILL.fgColor.rgb)
+            self.assertEqual(ws["H10"].border.top.style, "medium")
+
 
 class RunDailyTests(unittest.TestCase):
     def test_compute_window(self) -> None:

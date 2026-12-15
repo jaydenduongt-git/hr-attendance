@@ -67,12 +67,27 @@ WHERE branch IS NOT NULL
 ORDER BY employeeName, attendanceDate, shiftStartTime
 """
 
+MULTI_BRANCH_SQL = """
+SELECT
+    n.MaNhanVien AS employeeNum,
+    CAST(c.GioCham AS DATE) AS punchDate
+FROM dbo.CheckInOut c
+INNER JOIN dbo.NHANVIEN n
+    ON CAST(n.MaChamCong AS VARCHAR(50)) = CAST(c.MaChamCong AS VARCHAR(50))
+WHERE CAST(c.GioCham AS DATE) BETWEEN :start_date AND :end_date
+  AND NULLIF(LTRIM(RTRIM(c.TenMay)), '') IS NOT NULL
+GROUP BY n.MaNhanVien, CAST(c.GioCham AS DATE)
+HAVING COUNT(DISTINCT LTRIM(RTRIM(c.TenMay))) >= 2
+"""
+
 # PMK_THEME — Editorial high-contrast, pure white data cells, Tufte horizontal rules + emerald/gold accents
 HEADER_FILL = PatternFill("solid", fgColor="1B4332")
 GOLD_FILL = PatternFill("solid", fgColor="D4A338")
 WHITE_FILL = PatternFill("solid", fgColor="FFFFFF")
 ZEBRA_FILL = PatternFill("solid", fgColor="F5F8F6")
 TOTAL_FILL = PatternFill("solid", fgColor="FFFFFF")
+LATE_FILL = PatternFill("solid", fgColor="FEF08A")
+MULTI_BRANCH_FILL = PatternFill("solid", fgColor="CFE2FF")
 
 TITLE_FONT = Font(name="Arial", size=14, bold=True, color="1B4332")
 HERO_FONT = Font(name="Arial", size=15, bold=True, color="FFFFFF")
@@ -99,6 +114,8 @@ GOLD_THIN = Side(border_style="thin", color="D4A338")
 
 # Clean horizontal rules + subtle dotted vertical column dividers; emerald + gold anchors
 CELL_BORDER = Border(left=V_DOTTED, right=V_DOTTED, bottom=H_LIGHT)
+LATE_MULTI_SIDE = Side(border_style="medium", color="EAB308")
+LATE_MULTI_BORDER = Border(left=LATE_MULTI_SIDE, right=LATE_MULTI_SIDE, top=LATE_MULTI_SIDE, bottom=LATE_MULTI_SIDE)
 HEADER_BORDER = Border(left=V_DOTTED, right=V_DOTTED, top=MED_GREEN, bottom=GOLD_MED)
 ROLLUP_BORDER = Border(left=V_DOTTED, right=V_DOTTED, top=MED_GREEN, bottom=GOLD_THIN)
 TOTAL_BORDER = Border(left=V_DOTTED, right=V_DOTTED, top=THIN_GREEN, bottom=DOUBLE_GREEN)
@@ -831,7 +848,14 @@ def _iter_month_starts(start_date: str, end_date: str) -> list[date]:
     return months
 
 
-def _build_tong_cong_sheet(ws, month_df: pd.DataFrame, month_start: date, *, subtitle: str) -> None:
+def _build_tong_cong_sheet(
+    ws,
+    month_df: pd.DataFrame,
+    month_start: date,
+    *,
+    subtitle: str,
+    multi_branch_days: set[tuple[str, date]] | None = None,
+) -> None:
     """Populate the 'Tổng Công' monthly attendance matrix matching the TỔNG CÔNG 1 layout."""
     ws.views.sheetView[0].showGridLines = False
     ws.sheet_properties.tabColor = "0A7E5A"
@@ -935,6 +959,10 @@ def _build_tong_cong_sheet(ws, month_df: pd.DataFrame, month_start: date, *, sub
 
         work["Phòng Ban"] = work["Phòng Ban"].replace("", "CHƯA PHÂN BỘ PHẬN")
         work["_day"] = pd.to_datetime(work["Ngày Làm"], errors="coerce").dt.day if "Ngày Làm" in work.columns else pd.Series(dtype="float64")
+        if "Vào Trễ" in work.columns:
+            work["_late_min"] = pd.to_numeric(work["Vào Trễ"], errors="coerce").fillna(0.0)
+        else:
+            work["_late_min"] = 0.0
         emp_rows: list[dict[str, object]] = []
         for (dept, emp_id), grp in work.groupby(["Phòng Ban", "Mã Nhân Viên"], sort=False, dropna=False):
             branch = next((v for v in grp["Chi Nhánh"] if v), "")
@@ -942,6 +970,7 @@ def _build_tong_cong_sheet(ws, month_df: pd.DataFrame, month_start: date, *, sub
             name = next((v for v in grp["Tên Nhân Viên"] if v), "")
             day_grp = grp.dropna(subset=["_day"])
             daily_hrs = (day_grp.groupby("_day")["Tổng Số Phút Làm"].sum() / 60.0).to_dict() if not day_grp.empty else {}
+            late_days = {int(d) for d, is_late in (day_grp.groupby("_day")["_late_min"].max() >= 5).items() if is_late} if not day_grp.empty else set()
             emp_rows.append(
                 {
                     "dept": dept,
@@ -950,6 +979,7 @@ def _build_tong_cong_sheet(ws, month_df: pd.DataFrame, month_start: date, *, sub
                     "role": role,
                     "branch": branch,
                     "daily_hrs": {int(d): float(v) for d, v in daily_hrs.items() if v},
+                    "late_days": late_days,
                     "work_hrs": float(grp["Tổng Số Phút Làm"].sum()) / 60.0,
                     "ot_hrs": float(grp["Tổng Số Phút OT"].sum()) / 60.0,
                     "day_hrs": float(grp["Tổng Số Phút - Ca Ngày"].sum()) / 60.0,
@@ -1018,6 +1048,22 @@ def _build_tong_cong_sheet(ws, month_df: pd.DataFrame, month_start: date, *, sub
                     else:
                         c.number_format = hour_num_fmt
                         c.alignment = Alignment(horizontal="center", vertical="center")
+                        day_num = col_idx - 5
+                        is_late = day_num in erow["late_days"]
+                        is_multi_branch = False
+                        if multi_branch_days:
+                            try:
+                                cell_date = month_start.replace(day=day_num)
+                                is_multi_branch = (erow["emp_id"], cell_date) in multi_branch_days
+                            except ValueError:
+                                is_multi_branch = False
+                        if is_multi_branch and is_late:
+                            c.fill = MULTI_BRANCH_FILL
+                            c.border = LATE_MULTI_BORDER
+                        elif is_multi_branch:
+                            c.fill = MULTI_BRANCH_FILL
+                        elif is_late:
+                            c.fill = LATE_FILL
                 curr_row += 1
 
     # Grand total row
@@ -1062,6 +1108,7 @@ def export_workbook(
     end_date: str,
     *,
     include_business_rules: bool = True,
+    multi_branch_days: set[tuple[str, date]] | None = None,
 ) -> Path:
     """Create a branded PMK_THEME Excel workbook with optional hidden 'Quy Tắc Nghiệp Vụ' tab."""
     wb = Workbook()
@@ -1126,7 +1173,7 @@ def export_workbook(
             month_df = detail_df.loc[mask]
         else:
             month_df = detail_df.iloc[0:0]
-        _build_tong_cong_sheet(tc_ws, month_df, m, subtitle=subtitle)
+        _build_tong_cong_sheet(tc_ws, month_df, m, subtitle=subtitle, multi_branch_days=multi_branch_days)
     if rules_ws is not None:
         _style_business_rules_sheet(rules_ws, subtitle=subtitle)
         rules_ws.sheet_state = "hidden"
@@ -1158,10 +1205,19 @@ def main(argv=None) -> int:
         detail_df = pd.read_sql_query(
             text(DETAIL_SQL), engine, params={"start_date": args.start_date, "end_date": args.end_date}
         )
+        mb_rows = pd.read_sql_query(
+            text(MULTI_BRANCH_SQL), engine, params={"start_date": args.start_date, "end_date": args.end_date}
+        )
     finally:
         engine.dispose()
 
-    export_workbook(detail_df, out_path, args.start_date, args.end_date)
+    multi_branch_days: set[tuple[str, date]] = set()
+    for emp_val, dt_val in zip(mb_rows.get("employeeNum", []), mb_rows.get("punchDate", []), strict=True):
+        if pd.notna(emp_val) and pd.notna(dt_val):
+            parsed_dt = pd.to_datetime(dt_val).date()
+            multi_branch_days.add((str(emp_val).strip().upper(), parsed_dt))
+
+    export_workbook(detail_df, out_path, args.start_date, args.end_date, multi_branch_days=multi_branch_days)
     log.info("Exported %d detail rows to %s", len(detail_df), out_path)
     return 0
 

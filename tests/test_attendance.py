@@ -142,10 +142,10 @@ class ExportReportTests(unittest.TestCase):
                 [
                     "Summary by Employee",
                     "Detail by Employee",
+                    "Tổng Công",
                     "Daily Detail",
                     "Action Items",
                     "Dashboard",
-                    "Tổng Công",
                     "Quy Tắc Nghiệp Vụ",
                 ],
             )

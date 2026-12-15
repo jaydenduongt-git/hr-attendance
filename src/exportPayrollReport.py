@@ -1068,15 +1068,16 @@ def export_workbook(
     summary_ws = wb.active
     summary_ws.title = "Summary by Employee"
     rollup_ws = wb.create_sheet(title="Detail by Employee")
-    detail_ws = wb.create_sheet(title="Daily Detail")
-    action_ws = wb.create_sheet(title="Action Items")
-    dash_ws = wb.create_sheet(title="Dashboard")
 
     months = _iter_month_starts(start_date, end_date)
     tong_cong_sheets: list[tuple[date, object]] = []
     for m in months:
         tc_title = "Tổng Công" if len(months) == 1 else f"Tổng Công {m.strftime('%Y-%m')}"
         tong_cong_sheets.append((m, wb.create_sheet(title=tc_title)))
+
+    detail_ws = wb.create_sheet(title="Daily Detail")
+    action_ws = wb.create_sheet(title="Action Items")
+    dash_ws = wb.create_sheet(title="Dashboard")
 
     rules_ws = wb.create_sheet(title="Quy Tắc Nghiệp Vụ") if include_business_rules else None
 

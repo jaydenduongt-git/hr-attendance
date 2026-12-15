@@ -185,7 +185,9 @@ class ExportReportTests(unittest.TestCase):
             self.assertEqual(tc_ws["A9"].value, "I")
             self.assertEqual(tc_ws["B9"].value, "BỘ PHẬN KHO")
             self.assertEqual(tc_ws["B10"].value, "PMK001")
-            for c_idx in range(6, 37):
+            # 2026-11-01 (day 1 -> col F=6) has 480 min = 8.0 hours; other days blank
+            self.assertAlmostEqual(float(tc_ws.cell(10, 6).value), 8.0)
+            for c_idx in range(7, 37):
                 self.assertIsNone(tc_ws.cell(10, c_idx).value)
             for c_idx in range(42, 46):
                 self.assertIsNone(tc_ws.cell(10, c_idx).value)
@@ -300,16 +302,20 @@ class ExportReportTests(unittest.TestCase):
             self.assertEqual(tc_nov["A9"].value, "I")
             self.assertEqual(tc_nov["B9"].value, "BỘ PHẬN KHO")
             self.assertEqual(tc_nov["A10"].value, 1)
+            self.assertAlmostEqual(float(tc_nov["G10"].value), 1.0)
+            self.assertIsNone(tc_nov["F10"].value)
             self.assertAlmostEqual(float(tc_nov["AL10"].value), 1.0)
             self.assertAlmostEqual(float(tc_nov["AM10"].value), 0.75)
             self.assertEqual(tc_nov["A11"].value, "II")
             self.assertEqual(tc_nov["B11"].value, "BỘ PHẬN VAN_HANH")
             self.assertEqual(tc_nov["A12"].value, 1)
+            self.assertAlmostEqual(float(tc_nov["H12"].value), 2.0)
             self.assertAlmostEqual(float(tc_nov["AL12"].value), 2.0)
             self.assertAlmostEqual(float(tc_nov["AO12"].value), 1.0)
             self.assertEqual(tc_nov["AL13"].value, "=SUM(AL9,AL11)")
             tc_dec = wb["Tổng Công 2026-12"]
             self.assertEqual(tc_dec["B9"].value, "CHƯA PHÂN BỘ PHẬN")
+            self.assertAlmostEqual(float(tc_dec["J10"].value), 4.0)
             self.assertAlmostEqual(float(tc_dec["AL10"].value), 4.0)
             self.assertEqual(tc_dec["A11"].value, "TỔNG CỘNG")
 

@@ -934,11 +934,14 @@ def _build_tong_cong_sheet(ws, month_df: pd.DataFrame, month_start: date, *, sub
             work[min_col] = pd.to_numeric(work[min_col], errors="coerce").fillna(0.0)
 
         work["Phòng Ban"] = work["Phòng Ban"].replace("", "CHƯA PHÂN BỘ PHẬN")
+        work["_day"] = pd.to_datetime(work["Ngày Làm"], errors="coerce").dt.day if "Ngày Làm" in work.columns else pd.Series(dtype="float64")
         emp_rows: list[dict[str, object]] = []
         for (dept, emp_id), grp in work.groupby(["Phòng Ban", "Mã Nhân Viên"], sort=False, dropna=False):
             branch = next((v for v in grp["Chi Nhánh"] if v), "")
             role = next((v for v in grp["Chức Vụ"] if v), "")
             name = next((v for v in grp["Tên Nhân Viên"] if v), "")
+            day_grp = grp.dropna(subset=["_day"])
+            daily_hrs = (day_grp.groupby("_day")["Tổng Số Phút Làm"].sum() / 60.0).to_dict() if not day_grp.empty else {}
             emp_rows.append(
                 {
                     "dept": dept,
@@ -946,6 +949,7 @@ def _build_tong_cong_sheet(ws, month_df: pd.DataFrame, month_start: date, *, sub
                     "name": name,
                     "role": role,
                     "branch": branch,
+                    "daily_hrs": {int(d): float(v) for d, v in daily_hrs.items() if v},
                     "work_hrs": float(grp["Tổng Số Phút Làm"].sum()) / 60.0,
                     "ot_hrs": float(grp["Tổng Số Phút OT"].sum()) / 60.0,
                     "day_hrs": float(grp["Tổng Số Phút - Ca Ngày"].sum()) / 60.0,
@@ -992,6 +996,7 @@ def _build_tong_cong_sheet(ws, month_df: pd.DataFrame, month_start: date, *, sub
                     3: erow["name"],
                     4: erow["role"],
                     5: erow["branch"],
+                    **{5 + d: hrs for d, hrs in erow["daily_hrs"].items() if 1 <= d <= 31},
                     37: f"=SUM(F{curr_row}:AJ{curr_row})",
                     38: erow["work_hrs"],
                     39: erow["ot_hrs"],

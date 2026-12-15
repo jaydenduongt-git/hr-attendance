@@ -872,8 +872,31 @@ def _build_tong_cong_sheet(
     ws["B2"].alignment = Alignment(horizontal="left", vertical="center")
     ws.row_dimensions[1].height = 32
     ws.row_dimensions[2].height = 22
-    ws.row_dimensions[3].height = 10
+    ws.row_dimensions[3].height = 20
     _attach_logo(ws, size_px=76)
+
+    # Row 3: Color-coded legend for F:AJ daily cells
+    legend_font = Font(name="Arial", size=9, bold=True, color="1B4332")
+    legend_text_font = Font(name="Arial", size=9, color="1F2937")
+    legend_border = Border(left=H_LIGHT, right=H_LIGHT, top=H_LIGHT, bottom=H_LIGHT)
+    ws["F3"] = "Chú thích:"
+    ws["F3"].font = legend_font
+    ws["F3"].alignment = Alignment(horizontal="left", vertical="center")
+    legend_items = [
+        (8, 9, 13, LATE_FILL, legend_border, "Đi trễ ≥ 5 phút"),
+        (15, 16, 21, MULTI_BRANCH_FILL, legend_border, "Chấm ≥ 2 chi nhánh/ngày"),
+        (23, 24, 31, MULTI_BRANCH_FILL, LATE_MULTI_BORDER, "Cả hai (≥ 2 chi nhánh & trễ ≥ 5p)"),
+    ]
+    for swatch_col, text_start, text_end, fill_style, border_style, label in legend_items:
+        sc = ws.cell(row=3, column=swatch_col, value="")
+        sc.fill = fill_style
+        sc.border = border_style
+        s_ltr = get_column_letter(text_start)
+        e_ltr = get_column_letter(text_end)
+        ws.merge_cells(f"{s_ltr}3:{e_ltr}3")
+        tc = ws.cell(row=3, column=text_start, value=label)
+        tc.font = legend_text_font
+        tc.alignment = Alignment(horizontal="left", vertical="center")
 
     # Row 4: month anchor D4 and 31 daily date formulas F4..AJ4
     ws["D4"] = month_start

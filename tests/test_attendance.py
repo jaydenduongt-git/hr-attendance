@@ -465,7 +465,12 @@ class ExportReportTests(unittest.TestCase):
             )
             wb = openpyxl.load_workbook(out)
             ws = wb["Tổng Công"]
-            # Row 9 is dept header, Row 10 is PMK00010; F=day 1, G=day 2, H=day 3
+            # Row 3 legend + Row 9 dept header + Row 10 PMK00010; F=day 1, G=day 2, H=day 3
+            self.assertEqual(ws["F3"].value, "Chú thích:")
+            self.assertEqual(ws["H3"].fill.fgColor.rgb, LATE_FILL.fgColor.rgb)
+            self.assertEqual(ws["O3"].fill.fgColor.rgb, MULTI_BRANCH_FILL.fgColor.rgb)
+            self.assertEqual(ws["W3"].fill.fgColor.rgb, MULTI_BRANCH_FILL.fgColor.rgb)
+            self.assertEqual(ws["W3"].border.top.style, "medium")
             self.assertEqual(ws["F10"].fill.fgColor.rgb, LATE_FILL.fgColor.rgb)
             self.assertEqual(ws["G10"].fill.fgColor.rgb, MULTI_BRANCH_FILL.fgColor.rgb)
             self.assertEqual(ws["H10"].fill.fgColor.rgb, MULTI_BRANCH_FILL.fgColor.rgb)

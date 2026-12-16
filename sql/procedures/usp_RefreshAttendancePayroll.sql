@@ -1,29 +1,107 @@
 CREATE OR ALTER PROCEDURE dbo.usp_RefreshAttendancePayroll
     @startDate DATE = NULL,
     @endDate DATE = NULL,
-    @RunMode VARCHAR(10) = 'FINAL'
+    @RunMode VARCHAR(10) = 'FINAL',
+    @AllowLockedOverride BIT = 0
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET XACT_ABORT ON;
 
-    IF @startDate IS NOT NULL AND @endDate IS NULL
+    IF @RunMode IS NULL OR @RunMode NOT IN ('PRELIM', 'FINAL')
+        THROW 51020, '@RunMode must be ''PRELIM'' or ''FINAL''.', 1;
+
+    IF @startDate IS NULL
+        THROW 51021, '@startDate is required; full-table TRUNCATE refresh is disabled.', 1;
+
+    IF @endDate IS NULL
         SET @endDate = @startDate;
 
-    /* Clear target window (or full table on full refresh) to prevent duplicate rows */
-    IF @startDate IS NOT NULL
+    IF @startDate > @endDate
+        THROW 51022, '@startDate cannot be after @endDate.', 1;
+
+    BEGIN TRAN;
+
+    DECLARE @LockResult INT;
+    EXEC @LockResult = sp_getapplock
+        @Resource = 'AttendancePayrollMutex',
+        @LockMode = 'Exclusive',
+        @LockOwner = 'Transaction',
+        @LockTimeout = 15000;
+    IF @LockResult < 0
+        THROW 51023, 'Could not acquire AttendancePayrollMutex exclusive lock.', 1;
+
+    CREATE TABLE #RequestedDates (
+        attendanceDate DATE NOT NULL PRIMARY KEY,
+        periodMonth DATE NOT NULL
+    );
+
+    ;WITH CTE_DateSpan AS (
+        SELECT @startDate AS dt
+        UNION ALL
+        SELECT DATEADD(DAY, 1, dt) FROM CTE_DateSpan WHERE dt < @endDate
+    )
+    INSERT INTO #RequestedDates (attendanceDate, periodMonth)
+    SELECT dt, DATEFROMPARTS(YEAR(dt), MONTH(dt), 1)
+    FROM CTE_DateSpan
+    OPTION (MAXRECURSION 400);
+
+    -- Auto-register any unseen OPEN month so period tracking is always populated
+    INSERT INTO dbo.tbl_AttendancePayrollPeriod (periodMonth, periodStatus, createdDate, updatedDate)
+    SELECT DISTINCT r.periodMonth, 'OPEN', GETDATE(), GETDATE()
+    FROM #RequestedDates r
+    WHERE NOT EXISTS (
+        SELECT 1 FROM dbo.tbl_AttendancePayrollPeriod p WHERE p.periodMonth = r.periodMonth
+    );
+
+    -- Check locked/verified months in the requested window
+    IF ISNULL(@AllowLockedOverride, 0) = 1 AND EXISTS (
+        SELECT 1
+        FROM (SELECT DISTINCT periodMonth FROM #RequestedDates) r
+        JOIN dbo.tbl_AttendancePayrollPeriod p ON p.periodMonth = r.periodMonth
+        WHERE p.periodStatus IN ('VERIFIED', 'LOCKED')
+    )
     BEGIN
-        IF @RunMode = 'PRELIM'
-            DELETE FROM dbo.tbl_AttendancePayrollPrelim WHERE attendanceDate BETWEEN @startDate AND @endDate;
-        ELSE
-            DELETE FROM dbo.tbl_AttendancePayrollFinal WHERE attendanceDate BETWEEN @startDate AND @endDate;
-    END
+        THROW 51024, 'Period is VERIFIED or LOCKED. Call dbo.usp_ReopenPayrollPeriod with a reason before refreshing.', 1;
+    END;
+
+    -- Log any VERIFIED/LOCKED months that are skipped by default rolling runs
+    INSERT INTO dbo.tbl_AttendancePayrollPeriodAudit (periodMonth, eventType, runMode, reason, details, eventDate)
+    SELECT DISTINCT
+        r.periodMonth,
+        'REFRESH_SKIPPED_LOCKED',
+        @RunMode,
+        N'Skipped verified/locked period during rolling refresh',
+        CONCAT(N'requested=', CONVERT(VARCHAR(10), @startDate, 23), N'..', CONVERT(VARCHAR(10), @endDate, 23), N'; status=', p.periodStatus),
+        GETDATE()
+    FROM #RequestedDates r
+    JOIN dbo.tbl_AttendancePayrollPeriod p ON p.periodMonth = r.periodMonth
+    WHERE p.periodStatus IN ('VERIFIED', 'LOCKED');
+
+    CREATE TABLE #EligibleDates (
+        attendanceDate DATE NOT NULL PRIMARY KEY
+    );
+    INSERT INTO #EligibleDates (attendanceDate)
+    SELECT r.attendanceDate
+    FROM #RequestedDates r
+    JOIN dbo.tbl_AttendancePayrollPeriod p ON p.periodMonth = r.periodMonth
+    WHERE p.periodStatus IN ('OPEN', 'REOPENED');
+
+    IF NOT EXISTS (SELECT 1 FROM #EligibleDates)
+    BEGIN
+        COMMIT TRAN;
+        RETURN;
+    END;
+
+    /* Clear only eligible target dates inside transaction */
+    IF @RunMode = 'PRELIM'
+        DELETE t
+        FROM dbo.tbl_AttendancePayrollPrelim t
+        INNER JOIN #EligibleDates e ON e.attendanceDate = t.attendanceDate;
     ELSE
-    BEGIN
-        IF @RunMode = 'PRELIM'
-            TRUNCATE TABLE dbo.tbl_AttendancePayrollPrelim;
-        ELSE
-            TRUNCATE TABLE dbo.tbl_AttendancePayrollFinal;
-    END
+        DELETE t
+        FROM dbo.tbl_AttendancePayrollFinal t
+        INNER JOIN #EligibleDates e ON e.attendanceDate = t.attendanceDate;
 
     /* 1. STAGE: BASE ATTENDANCE DATA */
     TRUNCATE TABLE dbo.stg_AttendanceBase;
@@ -58,8 +136,7 @@ BEGIN
         OUTER APPLY (SELECT TOP 1 h.TenNgayLe, h.HeSo, h.MaNgayLe FROM dbo.NGAYLE h WHERE CAST(h.Ngay AS DATE) = CAST(tc.attendanceDate AS DATE)) nl
         OUTER APPLY (SELECT TOP 1 w.Chon FROM dbo.NGAYCUOITUAN w WHERE w.Thu = tc.dayOfWeek) wf
         OUTER APPLY (SELECT COUNT(1) AS NumShifts FROM dbo.tbl_attendanceSchedDailyReview s2 WHERE s2.employeeNum = tc.employeeNum AND s2.attendanceDate = tc.attendanceDate) sc
-        WHERE (@startDate IS NULL OR tc.attendanceDate >= @startDate)
-          AND (@endDate IS NULL OR tc.attendanceDate <= @endDate);
+        WHERE EXISTS (SELECT 1 FROM #EligibleDates e WHERE e.attendanceDate = tc.attendanceDate);
     END
     ELSE
     BEGIN
@@ -92,8 +169,7 @@ BEGIN
         OUTER APPLY (SELECT TOP 1 w.Chon FROM dbo.NGAYCUOITUAN w WHERE w.Thu = tc.dayOfWeek) wf
         OUTER APPLY (SELECT COUNT(1) AS NumShifts FROM dbo.tbl_attendanceSchedDailyApproved s2 WHERE s2.employeeNum = tc.employeeNum AND s2.attendanceDate = tc.attendanceDate AND ISNULL(s2.IsDeleted,0) = 0) sc
         WHERE ISNULL(tc.IsDeleted, 0) = 0
-          AND (@startDate IS NULL OR tc.attendanceDate >= @startDate)
-          AND (@endDate IS NULL OR tc.attendanceDate <= @endDate);
+          AND EXISTS (SELECT 1 FROM #EligibleDates e WHERE e.attendanceDate = tc.attendanceDate);
     END
 
     /* 1b. RULE 1: UNSCHEDULED PUNCH DAYS FOR SPECIAL EMPLOYEES (PMK00018, PMK00062) */
@@ -116,8 +192,7 @@ BEGIN
         OUTER APPLY (SELECT TOP 1 p.TenPhongBan FROM dbo.PHONGBAN p WHERE p.MaPhongBan = n.MaPhongBan) pb
         OUTER APPLY (SELECT TOP 1 k.TenKhuVuc FROM dbo.KHUVUC k WHERE k.MaKhuVuc = n.MaKhuVuc) kv
         WHERE n.MaNhanVien IN ('PMK00018', 'PMK00062')
-          AND (@startDate IS NULL OR CAST(c.GioCham AS DATE) >= @startDate)
-          AND (@endDate IS NULL OR CAST(c.GioCham AS DATE) <= @endDate)
+          AND EXISTS (SELECT 1 FROM #EligibleDates e WHERE e.attendanceDate = CAST(c.GioCham AS DATE))
           AND NOT EXISTS (
               SELECT 1 FROM dbo.stg_AttendanceBase b
               WHERE b.employeeNum = n.MaNhanVien
@@ -394,12 +469,44 @@ BEGIN
     FROM CTE_FinalBuckets;
 
     IF @RunMode = 'PRELIM'
-        INSERT INTO dbo.tbl_AttendancePayrollPrelim
-        SELECT * FROM #FinalPayrollRows;
+        INSERT INTO dbo.tbl_AttendancePayrollPrelim (
+            employeeNum, employeeName, employeeNickName, deviceEmployeeCode, deptName, title, branch,
+            attendanceDate, dayOfWeekName, shiftAssigned, shiftStartTime, shiftEndTime, totalShiftsWorked,
+            clock1, clock1Adj, clock2, clock2Adj, clock3, clock3Adj, clock4, clock4Adj,
+            clockInLate, clockInLateAdj, clockOutEarly, clockOutEarlyAdj, clockOutLate, clockOutLateAdj,
+            totalWorkingMinutes, totalWorkingMinutesAdj, totalOtMinutes, totalOtMinutesAdj,
+            dayMinutes, dayMinutesAdj, nightMinutes, nightMinutesAdj, totalManDay, punchStatusFlag
+        )
+        SELECT
+            employeeNum, employeeName, employeeNickName, deviceEmployeeCode, deptName, title, branch,
+            attendanceDate, dayOfWeekName, shiftAssigned, shiftStartTime, shiftEndTime, totalShiftsWorked,
+            clock1, clock1Adj, clock2, clock2Adj, clock3, clock3Adj, clock4, clock4Adj,
+            clockInLate, clockInLateAdj, clockOutEarly, clockOutEarlyAdj, clockOutLate, clockOutLateAdj,
+            RowTotalWorkingTimeRaw, RowTotalWorkingTimeAdj, RowOTRaw, RowOTAdj,
+            RowDayMinutesRaw, RowDayMinutesAdj, RowNightMinutesRaw, RowNightMinutesAdj, totalManDay, punchStatusFlag
+        FROM #FinalPayrollRows;
     ELSE
-        INSERT INTO dbo.tbl_AttendancePayrollFinal
-        SELECT * FROM #FinalPayrollRows;
+        INSERT INTO dbo.tbl_AttendancePayrollFinal (
+            employeeNum, employeeName, employeeNickName, deviceEmployeeCode, deptName, title, branch,
+            attendanceDate, dayOfWeekName, shiftAssigned, shiftStartTime, shiftEndTime, totalShiftsWorked,
+            clock1, clock1Adj, clock2, clock2Adj, clock3, clock3Adj, clock4, clock4Adj,
+            clockInLate, clockInLateAdj, clockOutEarly, clockOutEarlyAdj, clockOutLate, clockOutLateAdj,
+            totalWorkingMinutes, totalWorkingMinutesAdj, totalOtMinutes, totalOtMinutesAdj,
+            dayMinutes, dayMinutesAdj, nightMinutes, nightMinutesAdj, totalManDay, punchStatusFlag
+        )
+        SELECT
+            employeeNum, employeeName, employeeNickName, deviceEmployeeCode, deptName, title, branch,
+            attendanceDate, dayOfWeekName, shiftAssigned, shiftStartTime, shiftEndTime, totalShiftsWorked,
+            clock1, clock1Adj, clock2, clock2Adj, clock3, clock3Adj, clock4, clock4Adj,
+            clockInLate, clockInLateAdj, clockOutEarly, clockOutEarlyAdj, clockOutLate, clockOutLateAdj,
+            RowTotalWorkingTimeRaw, RowTotalWorkingTimeAdj, RowOTRaw, RowOTAdj,
+            RowDayMinutesRaw, RowDayMinutesAdj, RowNightMinutesRaw, RowNightMinutesAdj, totalManDay, punchStatusFlag
+        FROM #FinalPayrollRows;
 
     DROP TABLE #FinalPayrollRows;
+    DROP TABLE #EligibleDates;
+    DROP TABLE #RequestedDates;
+
+    COMMIT TRAN;
 END;
 GO

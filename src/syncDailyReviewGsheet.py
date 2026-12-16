@@ -22,6 +22,7 @@ if __package__ is None:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.common import RunLog, create_mssql_engine, current_user, load_env, pg_url
+from src.syncShiftPunchRules import sync_shift_punch_rules
 
 load_env(__file__)
 
@@ -323,6 +324,10 @@ def insert_rows_at_top(worksheet, rows: list[list[object]]) -> int:
 def sync_prelim_review(engine, spreadsheet, start_date: str, end_date: str) -> int:
     logger.info("--- Starting PRELIM REVIEW (%s to %s) ---", start_date, end_date)
     try:
+        try:
+            sync_shift_punch_rules(engine)
+        except Exception as exc:
+            logger.warning("Shift punch rules sync skipped (using cached DB rules): %s", exc)
         with engine.begin() as conn:
             conn.execute(
                 text("EXEC dbo.usp_RefreshAttendancePayroll @startDate = :s, @endDate = :e, @RunMode = 'PRELIM'"),

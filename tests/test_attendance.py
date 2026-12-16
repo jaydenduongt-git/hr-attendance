@@ -487,5 +487,44 @@ class RunDailyTests(unittest.TestCase):
         self.assertEqual(end, "2026-12-07")
 
 
+class ShiftPunchRulesTests(unittest.TestCase):
+    def test_parse_shift_punch_rules_normalizes_codes(self) -> None:
+        from src.syncShiftPunchRules import parse_shift_punch_rules
+
+        rows = [
+            ("Title", None, None),
+            ("Bộ Phận", "Tên Ca", "Số lần chấm ra/vào"),
+            ("BÁN HÀNG", "CN1_XLDH_Ca1", "2"),
+            ("KHO HÀNG", "CN1_TLVH_CĐ", 4.0),
+            ("KHO HÀNG", "", "2"),
+        ]
+        rules = parse_shift_punch_rules(rows)
+        self.assertEqual(rules, {"CN1_XLDH_CA1": 2, "CN1_TLVH_CD": 4})
+
+    def test_parse_shift_punch_rules_rejects_missing_headers(self) -> None:
+        from src.syncShiftPunchRules import parse_shift_punch_rules
+
+        with self.assertRaises(RuntimeError):
+            parse_shift_punch_rules([("Foo", "Bar")])
+
+    def test_parse_shift_punch_rules_rejects_non_integer_and_conflicts(self) -> None:
+        from src.syncShiftPunchRules import parse_shift_punch_rules
+
+        with self.assertRaises(RuntimeError):
+            parse_shift_punch_rules([("Tên Ca", "Số lần chấm ra/vào"), ("CN1_A", "2.5")])
+
+        with self.assertRaises(RuntimeError):
+            parse_shift_punch_rules([("Tên Ca", "Số lần chấm ra/vào"), ("CN1_A", "2"), ("CN1_Á", "4")])
+
+        with self.assertRaises(RuntimeError):
+            parse_shift_punch_rules([("Tên Ca", "Số lần chấm ra/vào"), ("CN1_A", "")])
+
+        with self.assertRaises(RuntimeError):
+            parse_shift_punch_rules([("Tên Ca", "Số lần chấm ra/vào"), ("CN1_A",)])
+
+        with self.assertRaises(RuntimeError):
+            parse_shift_punch_rules([("Tên Ca", "Số lần chấm ra/vào"), ("CN1_A", "2.0000000000000001")])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -162,13 +162,14 @@ BEGIN
         FROM CTE_Sequence s
     ),
     CTE_RawPunches AS (
-        SELECT p.*, p4.clock1_raw, p4.clock2_raw, p4.clock3_raw, p4.clock4_raw, p4.clock1_dt, p4.clock2_dt, p4.clock3_dt, ISNULL(p4.TotalPunches, 0) AS TotalPunches
+        SELECT p.*, p4.clock1_raw, p4.clock2_raw, p4.clock3_raw, p4.clock4_raw, p4.last_raw, p4.clock1_dt, p4.clock2_dt, p4.clock3_dt, ISNULL(p4.TotalPunches, 0) AS TotalPunches
         FROM CTE_Windows p
         OUTER APPLY (
             SELECT TRY_CAST(MAX(CASE WHEN x.rn = 1 THEN x.GioCham END) AS TIME) AS clock1_raw,
                    TRY_CAST(MAX(CASE WHEN x.rn = 2 THEN x.GioCham END) AS TIME) AS clock2_raw,
                    TRY_CAST(MAX(CASE WHEN x.rn = 3 THEN x.GioCham END) AS TIME) AS clock3_raw,
                    TRY_CAST(MAX(CASE WHEN x.rn = 4 THEN x.GioCham END) AS TIME) AS clock4_raw,
+                   TRY_CAST(MAX(x.GioCham) AS TIME) AS last_raw,
                    MAX(CASE WHEN x.rn = 1 THEN x.GioCham END) AS clock1_dt,
                    MAX(CASE WHEN x.rn = 2 THEN x.GioCham END) AS clock2_dt,
                    MAX(CASE WHEN x.rn = 3 THEN x.GioCham END) AS clock3_dt,
@@ -189,27 +190,39 @@ BEGIN
     ),
     CTE_FinalPunches AS (
         SELECT c.*,
+               spr.expectedPunches,
                CASE WHEN c.HasNext = 1 THEN c.clock1_raw WHEN c.HasPrev = 1 THEN c.clock2_raw ELSE c.clock1_raw END AS c1,
-               CASE WHEN c.HasNext = 1 THEN c.clock2_raw WHEN c.HasPrev = 1 THEN c.clock3_raw ELSE c.clock2_raw END AS c2,
-               CASE WHEN c.HasNext = 1 THEN NULL WHEN c.HasPrev = 1 THEN c.clock4_raw ELSE c.clock3_raw END AS c3,
-               CASE WHEN c.HasNext = 1 THEN NULL WHEN c.HasPrev = 1 THEN NULL ELSE c.clock4_raw END AS c4,
+               CASE WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND (CASE WHEN c.HasNext = 1 OR c.HasPrev = 1 THEN 2 ELSE c.TotalPunches END) > 2 THEN c.last_raw
+                    WHEN c.HasNext = 1 THEN c.clock2_raw WHEN c.HasPrev = 1 THEN c.clock3_raw ELSE c.clock2_raw END AS c2,
+               CASE WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND (CASE WHEN c.HasNext = 1 OR c.HasPrev = 1 THEN 2 ELSE c.TotalPunches END) > 2 THEN NULL
+                    WHEN c.HasNext = 1 THEN NULL WHEN c.HasPrev = 1 THEN c.clock4_raw ELSE c.clock3_raw END AS c3,
+               CASE WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND (CASE WHEN c.HasNext = 1 OR c.HasPrev = 1 THEN 2 ELSE c.TotalPunches END) > 2 THEN NULL
+                    WHEN c.HasNext = 1 THEN NULL WHEN c.HasPrev = 1 THEN NULL ELSE c.clock4_raw END AS c4,
                CASE WHEN c.HasNext = 1 OR c.HasPrev = 1 THEN 2 ELSE c.TotalPunches END AS cTotal,
                CASE WHEN c.HasPrev = 1 THEN c.clock2_dt ELSE c.clock1_dt END AS c1_dt,
                CASE WHEN c.HasNext = 1 THEN c.clock2_dt WHEN c.HasPrev = 1 THEN c.clock3_dt ELSE c.clock3_dt END AS c3_dt
         FROM CTE_Culled c
+        OUTER APPLY (
+            SELECT TOP 1 r.expectedPunches
+            FROM dbo.tbl_ShiftPunchRules r
+            WHERE UPPER(LTRIM(RTRIM(r.shiftCode))) COLLATE SQL_Latin1_General_CP1_CI_AI
+                = UPPER(LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(c.shiftAssigned, N'Đ', 'D'), N'đ', 'd'), N'Ð', 'D')))) COLLATE SQL_Latin1_General_CP1_CI_AI
+            ORDER BY r.shiftCode
+        ) spr
     )
     INSERT INTO dbo.stg_AttendanceProcessedPunches
     SELECT f.attendanceRowId, f.employeeNum, f.employeeName, f.employeeNickName, f.deviceEmployeeCode, f.deptName, f.title, f.branch, f.attendanceDate, f.dayOfWeekName, f.shiftAssigned, f.shiftStartTime, f.shiftEndTime, f.totalShiftsWorked, f.allowCheckInEarly, f.allowCheckOutLate,
            f.c1,
            CASE WHEN f.shiftStartTime IS NOT NULL AND f.c1 IS NOT NULL AND f.c1 < f.shiftStartTime THEN CASE WHEN ISNULL(f.allowCheckInEarly, 0) = 1 THEN f.c1 ELSE f.shiftStartTime END ELSE f.c1 END,
            f.c2,
-           CASE WHEN f.shiftEndTime IS NOT NULL AND f.c2 IS NOT NULL AND CASE WHEN (f.cTotal = 3 AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN NULL ELSE f.c3 END IS NULL AND f.c2 > f.shiftEndTime AND ISNULL(f.allowCheckOutLate, 0) <> 1 THEN f.shiftEndTime ELSE f.c2 END,
-           CASE WHEN (f.cTotal = 3 AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN NULL ELSE f.c3 END,
-           CASE WHEN (f.cTotal = 3 AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN NULL ELSE f.c3 END,
-           CASE WHEN (f.cTotal = 3 AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END,
-           CASE WHEN f.shiftEndTime IS NOT NULL AND CASE WHEN (f.cTotal = 3 AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END > f.shiftEndTime AND ISNULL(f.allowCheckOutLate, 0) <> 1 THEN f.shiftEndTime ELSE CASE WHEN (f.cTotal = 3 AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END END,
+           CASE WHEN f.shiftEndTime IS NOT NULL AND f.c2 IS NOT NULL AND CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN NULL ELSE f.c3 END IS NULL AND f.c2 > f.shiftEndTime AND ISNULL(f.allowCheckOutLate, 0) <> 1 THEN f.shiftEndTime ELSE f.c2 END,
+           CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN NULL ELSE f.c3 END,
+           CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN NULL ELSE f.c3 END,
+           CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END,
+           CASE WHEN f.shiftEndTime IS NOT NULL AND CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END > f.shiftEndTime AND ISNULL(f.allowCheckOutLate, 0) <> 1 THEN f.shiftEndTime ELSE CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END END,
            CASE WHEN f.totalShiftsWorked > 2 THEN '> 2 Shifts'
                 WHEN f.totalShiftsWorked = 2 AND (f.NextShiftStartDT < f.ShiftEndDT OR f.PrevShiftEndDT > f.ShiftStartDT) THEN 'Overlapping Shifts'
+                WHEN f.shiftAssigned <> 'AUTO_10H' AND f.expectedPunches IS NOT NULL AND f.cTotal > f.expectedPunches THEN 'Excess Punches'
                 WHEN f.cTotal >= 4 THEN '4 Punches'
                 WHEN f.cTotal = 3 THEN CASE WHEN ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT)) THEN 'Missed Mid-Shift Punch' ELSE 'Missed Final Clock Out' END
                 WHEN f.cTotal = 2 THEN 'Paired Punches'
@@ -237,7 +250,7 @@ BEGIN
                DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock2) + CASE WHEN p.clock2 < p.clock1 THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt2_r,
                DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock3) + CASE WHEN p.clock3 < ISNULL(p.clock1, p.clock3) THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt3_r,
                DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock4) + CASE WHEN p.clock4 < ISNULL(p.clock1, p.clock4) THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt4_r,
-               CASE WHEN p.punchStatusFlag IN ('Paired Punches', '4 Punches', 'Missed Mid-Shift Punch') THEN 1 ELSE 0 END AS isValid
+               CASE WHEN p.punchStatusFlag IN ('Paired Punches', '4 Punches', 'Missed Mid-Shift Punch', 'Excess Punches') THEN 1 ELSE 0 END AS isValid
         FROM dbo.stg_AttendanceProcessedPunches p
     ),
     CTE_Overlap AS (

@@ -62,6 +62,7 @@ BEGIN
             WHEN t1.totalShiftsWorked > 2 AND (t1.punchStatusFlag = ''Overlapping Shifts'' OR t1.punchStatusFlag = ''> 2 Shifts'') THEN N''Vượt quá 2 ca và trùng giờ''
             WHEN t1.totalShiftsWorked > 2 THEN N''Vượt quá 2 ca''
             WHEN t1.punchStatusFlag = ''Overlapping Shifts'' THEN N''Trùng giờ giữa các ca''
+            WHEN t1.punchStatusFlag = ''Excess Punches'' THEN N''Dư Lần Chấm Công''
             WHEN t1.punchStatusFlag IN (''Paired Punches'', ''4 Punches'') THEN N''Đủ''
             WHEN t1.punchStatusFlag = ''Missed Clock In'' THEN N''Thiếu Chấm Vào''
             WHEN t1.punchStatusFlag = ''Missed Clock Out'' THEN N''Thiếu Chấm Ra''
@@ -83,7 +84,7 @@ BEGIN
 
     SET @SQL = @SQL + N'
         CASE WHEN (t1.employeeNum IS NULL AND t2.MaChamCong IS NOT NULL)
-               OR (t1.punchStatusFlag IN (''Missed Clock In'', ''Missed Clock Out'', ''Missed Mid-Shift Punch'', ''No Punch'', ''Overlapping Shifts'', ''> 2 Shifts''))
+               OR (t1.punchStatusFlag IN (''Missed Clock In'', ''Missed Clock Out'', ''Missed Mid-Shift Punch'', ''No Punch'', ''Overlapping Shifts'', ''> 2 Shifts'', ''Excess Punches''))
                OR (t1.totalShiftsWorked > 2)
                OR (UPPER(TRIM(t1.employeeNum)) NOT LIKE ''PMK%'' AND UPPER(TRIM(t1.employeeNum)) NOT LIKE ''FM%'')
         THEN 1 ELSE 0 END AS [Exception Review],

@@ -224,11 +224,11 @@ def apply_scd2_shift_punch_rules(engine, rules: dict[str, dict[str, object]]) ->
             existing = current_by_code.get(code)
             if existing is None:
                 stats["inserted"] += 1
-                to_insert.append({**rec, "effectiveFrom": now, "sourceUpdatedAt": now})
+                to_insert.append({**rec, "effectiveFrom": now, "sourceUpdatedDate": now})
             elif existing["rowHash"] != rec["rowHash"]:
                 stats["updated"] += 1
                 to_expire_ids.append(int(existing["ruleId"]))
-                to_insert.append({**rec, "effectiveFrom": now, "sourceUpdatedAt": now})
+                to_insert.append({**rec, "effectiveFrom": now, "sourceUpdatedDate": now})
             else:
                 stats["unchanged"] += 1
 
@@ -241,7 +241,7 @@ def apply_scd2_shift_punch_rules(engine, rules: dict[str, dict[str, object]]) ->
             conn.execute(
                 text(
                     "UPDATE dbo.tbl_ShiftPunchRules "
-                    "SET isCurrent = 0, effectiveTo = :now, sourceUpdatedAt = :now "
+                    "SET isCurrent = 0, effectiveTo = :now, sourceUpdatedDate = :now "
                     "WHERE ruleId = :ruleId AND isCurrent = 1"
                 ),
                 [{"ruleId": rid, "now": now} for rid in to_expire_ids],
@@ -253,11 +253,11 @@ def apply_scd2_shift_punch_rules(engine, rules: dict[str, dict[str, object]]) ->
                     "INSERT INTO dbo.tbl_ShiftPunchRules ("
                     "shiftCode, rawShiftCode, deptName, roleCode, branchCode, shiftShortName, "
                     "shiftDescription, shiftStartTime, shiftEndTime, expectedPunches, "
-                    "breakMinutes, paidHours, notes, rowHash, effectiveFrom, effectiveTo, isCurrent, sourceUpdatedAt"
+                    "breakMinutes, paidHours, notes, rowHash, effectiveFrom, effectiveTo, isCurrent, sourceUpdatedDate"
                     ") VALUES ("
                     ":shiftCode, :rawShiftCode, :deptName, :roleCode, :branchCode, :shiftShortName, "
                     ":shiftDescription, :shiftStartTime, :shiftEndTime, :expectedPunches, "
-                    ":breakMinutes, :paidHours, :notes, :rowHash, :effectiveFrom, NULL, 1, :sourceUpdatedAt"
+                    ":breakMinutes, :paidHours, :notes, :rowHash, :effectiveFrom, NULL, 1, :sourceUpdatedDate"
                     ")"
                 ),
                 to_insert,

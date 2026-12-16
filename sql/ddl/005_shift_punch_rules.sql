@@ -25,10 +25,10 @@ BEGIN
         effectiveFrom DATETIME2 NOT NULL,
         effectiveTo DATETIME2 NULL,
         isCurrent BIT NOT NULL CONSTRAINT DF_tbl_ShiftPunchRules_IsCurrent DEFAULT 1,
-        sourceUpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_tbl_ShiftPunchRules_UpdatedAt DEFAULT GETDATE()
+        sourceUpdatedDate DATETIME2 NOT NULL CONSTRAINT DF_tbl_ShiftPunchRules_UpdatedDate DEFAULT GETDATE()
     );
     INSERT INTO dbo.tbl_ShiftPunchRules_SCD2 (
-        shiftCode, rawShiftCode, expectedPunches, rowHash, effectiveFrom, effectiveTo, isCurrent, sourceUpdatedAt
+        shiftCode, rawShiftCode, expectedPunches, rowHash, effectiveFrom, effectiveTo, isCurrent, sourceUpdatedDate
     )
     SELECT
         shiftCode,
@@ -67,8 +67,15 @@ BEGIN
         effectiveFrom DATETIME2 NOT NULL,
         effectiveTo DATETIME2 NULL,
         isCurrent BIT NOT NULL CONSTRAINT DF_tbl_ShiftPunchRules_IsCurrent DEFAULT 1,
-        sourceUpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_tbl_ShiftPunchRules_UpdatedAt DEFAULT GETDATE()
+        sourceUpdatedDate DATETIME2 NOT NULL CONSTRAINT DF_tbl_ShiftPunchRules_UpdatedDate DEFAULT GETDATE()
     );
+END;
+GO
+
+IF COL_LENGTH('dbo.tbl_ShiftPunchRules', 'sourceUpdatedAt') IS NOT NULL
+   AND COL_LENGTH('dbo.tbl_ShiftPunchRules', 'sourceUpdatedDate') IS NULL
+BEGIN
+    EXEC sp_rename 'dbo.tbl_ShiftPunchRules.sourceUpdatedAt', 'sourceUpdatedDate', 'COLUMN';
 END;
 GO
 

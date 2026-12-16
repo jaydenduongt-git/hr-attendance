@@ -559,7 +559,7 @@ class ShiftPunchRulesTests(unittest.TestCase):
                         effectiveFrom TEXT NOT NULL,
                         effectiveTo TEXT,
                         isCurrent INTEGER NOT NULL,
-                        sourceUpdatedAt TEXT NOT NULL
+                        sourceUpdatedDate TEXT NOT NULL
                     )
                     """
                 )

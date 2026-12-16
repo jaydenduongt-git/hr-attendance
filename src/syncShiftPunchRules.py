@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Sync expected punch counts ("Số lần chấm ra/vào") from Google Drive to SQL Server."""
+"""Sync all shift definitions and expected punch counts from Google Drive using SCD Type 2."""
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, time
 from decimal import Decimal, InvalidOperation
+import hashlib
 import io
+import json
 import logging
 import os
 from pathlib import Path
@@ -29,24 +32,88 @@ DEFAULT_SHIFT_RULES_TAB = "Ca Lam Viec"
 log = logging.getLogger("sync_shift_punch_rules")
 
 
-def parse_shift_punch_rules(rows: list[tuple[object, ...]]) -> dict[str, int]:
-    """Extract {normalized_shift_code: expected_punches} from the 'Ca Lam Viec' sheet rows."""
+def _format_time_cell(value: object) -> str | None:
+    """Normalize Excel time or HH:MM string to 'HH:MM', or None when blank."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.strftime("%H:%M")
+    if isinstance(value, time):
+        return value.strftime("%H:%M")
+    text_val = clean(value)
+    if not text_val:
+        return None
+    return text_val[:10]
+
+
+def _parse_optional_decimal(value: object, field_name: str, raw_shift: str) -> Decimal | None:
+    """Parse optional numeric cells (Nghỉ Ca, Thời gian tính lương) cleanly."""
+    if value is None:
+        return None
+    text_val = clean(value)
+    if not text_val:
+        return None
+    try:
+        dec = Decimal(text_val)
+    except InvalidOperation as exc:
+        raise RuntimeError(f"Invalid {field_name} {text_val!r} for shift {raw_shift!r}") from exc
+    if not dec.is_finite():
+        raise RuntimeError(f"Non-finite {field_name} {text_val!r} for shift {raw_shift!r}")
+    try:
+        quantized = dec.quantize(Decimal("0.01"))
+    except InvalidOperation as exc:
+        raise RuntimeError(f"Out-of-range {field_name} {text_val!r} for shift {raw_shift!r}") from exc
+    if quantized < Decimal("-99999999.99") or quantized > Decimal("99999999.99"):
+        raise RuntimeError(f"Out-of-range {field_name} {text_val!r} for shift {raw_shift!r}")
+    return quantized
+
+
+def _compute_row_hash(record: dict[str, object]) -> str:
+    """Build deterministic SHA-256 hash of tracked SCD2 business attributes."""
+    canonical = {
+        "shiftCode": record["shiftCode"],
+        "rawShiftCode": record["rawShiftCode"],
+        "deptName": record["deptName"],
+        "roleCode": record["roleCode"],
+        "branchCode": record["branchCode"],
+        "shiftShortName": record["shiftShortName"],
+        "shiftDescription": record["shiftDescription"],
+        "shiftStartTime": record["shiftStartTime"],
+        "shiftEndTime": record["shiftEndTime"],
+        "expectedPunches": record["expectedPunches"],
+        "breakMinutes": str(record["breakMinutes"]) if record["breakMinutes"] is not None else None,
+        "paidHours": str(record["paidHours"]) if record["paidHours"] is not None else None,
+        "notes": record["notes"],
+    }
+    payload = json.dumps(canonical, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def parse_shift_punch_rules(rows: list[tuple[object, ...]]) -> dict[str, dict[str, object]]:
+    """Extract all columns from 'Ca Lam Viec' keyed by normalized shiftCode."""
     header_idx = None
-    shift_col = None
-    punch_col = None
+    col_map: dict[str, int] = {}
 
     for idx, row in enumerate(rows[:10]):
         normalized = [remove_accents(clean(cell)).lower() for cell in row]
         if "ten ca" in normalized and "so lan cham ra/vao" in normalized:
             header_idx = idx
-            shift_col = normalized.index("ten ca")
-            punch_col = normalized.index("so lan cham ra/vao")
+            for col_idx, name in enumerate(normalized):
+                if name and name not in col_map:
+                    col_map[name] = col_idx
             break
 
-    if header_idx is None or shift_col is None or punch_col is None:
+    if header_idx is None:
         raise RuntimeError("Could not find 'Tên Ca' and 'Số lần chấm ra/vào' headers in shift rules sheet.")
 
-    rules: dict[str, int] = {}
+    shift_col = col_map["ten ca"]
+    punch_col = col_map["so lan cham ra/vao"]
+
+    def cell_at(row: tuple[object, ...], header_key: str) -> object:
+        cidx = col_map.get(header_key)
+        return row[cidx] if cidx is not None and len(row) > cidx else None
+
+    rules: dict[str, dict[str, object]] = {}
     for row in rows[header_idx + 1 :]:
         raw_shift = clean(row[shift_col]) if len(row) > shift_col else ""
         raw_punches = clean(row[punch_col]) if len(row) > punch_col else ""
@@ -61,16 +128,38 @@ def parse_shift_punch_rules(rows: list[tuple[object, ...]]) -> dict[str, int]:
             parsed = Decimal(raw_punches)
         except InvalidOperation as exc:
             raise RuntimeError(f"Invalid punch count {raw_punches!r} for shift {raw_shift!r}") from exc
-        if parsed != parsed.to_integral_value():
+        if not parsed.is_finite():
+            raise RuntimeError(f"Non-finite punch count {raw_punches!r} for shift {raw_shift!r}")
+        try:
+            is_int = parsed == parsed.to_integral_value()
+        except InvalidOperation as exc:
+            raise RuntimeError(f"Out-of-range punch count {raw_punches!r} for shift {raw_shift!r}") from exc
+        if not is_int:
             raise RuntimeError(f"Non-integer punch count {raw_punches!r} for shift {raw_shift!r}")
         expected = int(parsed)
-        if expected < 1:
-            raise RuntimeError(f"Expected punch count must be >= 1 for shift {raw_shift!r}, got {expected}")
-        if shift_code in rules and rules[shift_code] != expected:
-            raise RuntimeError(
-                f"Conflicting punch counts for normalized shift {shift_code!r}: {rules[shift_code]} vs {expected}"
-            )
-        rules[shift_code] = expected
+        if expected < 1 or expected > 100:
+            raise RuntimeError(f"Expected punch count must be 1..100 for shift {raw_shift!r}, got {expected}")
+
+        record: dict[str, object] = {
+            "shiftCode": shift_code,
+            "rawShiftCode": raw_shift,
+            "deptName": clean(cell_at(row, "bo phan")) or None,
+            "roleCode": clean(cell_at(row, "vi tri")) or None,
+            "branchCode": clean(cell_at(row, "chi nhanh")) or None,
+            "shiftShortName": clean(cell_at(row, "ca")) or None,
+            "shiftDescription": clean(cell_at(row, "y nghia cua ca")) or None,
+            "shiftStartTime": _format_time_cell(cell_at(row, "gio vao ca")),
+            "shiftEndTime": _format_time_cell(cell_at(row, "gio ket thuc ca")),
+            "expectedPunches": expected,
+            "breakMinutes": _parse_optional_decimal(cell_at(row, "nghi ca"), "Nghỉ Ca", raw_shift),
+            "paidHours": _parse_optional_decimal(cell_at(row, "thoi gian tinh luong"), "Thời gian tính lương", raw_shift),
+            "notes": clean(cell_at(row, "ghi chu")) or None,
+        }
+        record["rowHash"] = _compute_row_hash(record)
+
+        if shift_code in rules and rules[shift_code]["rowHash"] != record["rowHash"]:
+            raise RuntimeError(f"Conflicting duplicate shift definition for normalized shift {shift_code!r}")
+        rules[shift_code] = record
 
     if not rules:
         raise RuntimeError("No shift punch rules parsed from shift rules sheet.")
@@ -81,8 +170,8 @@ def fetch_shift_punch_rules(
     file_id: str | None = None,
     tab_name: str | None = None,
     key_file: str | None = None,
-) -> dict[str, int]:
-    """Download the shift rules workbook from Google Drive and parse expected punch counts."""
+) -> dict[str, dict[str, object]]:
+    """Download the shift rules workbook from Google Drive and parse all shift rows."""
     fid = (file_id or os.getenv("SHIFT_RULES_FILE_ID", DEFAULT_SHIFT_RULES_FILE_ID)).strip()
     tab = (tab_name or os.getenv("SHIFT_RULES_TAB", DEFAULT_SHIFT_RULES_TAB)).strip()
     kfile = (key_file or os.getenv("GOOGLE_KEY_FILE", "")).strip()
@@ -111,47 +200,103 @@ def fetch_shift_punch_rules(
     return parse_shift_punch_rules(rows)
 
 
-def upsert_shift_punch_rules(engine, rules: dict[str, int]) -> int:
-    """Replace dbo.tbl_ShiftPunchRules contents inside a single transaction."""
+def apply_scd2_shift_punch_rules(engine, rules: dict[str, dict[str, object]]) -> dict[str, int]:
+    """Apply SCD Type 2 changes to dbo.tbl_ShiftPunchRules inside one transaction."""
     if not rules:
-        return 0
-    payload = [{"shiftCode": code, "expectedPunches": count} for code, count in sorted(rules.items())]
+        return {"inserted": 0, "updated": 0, "expired": 0, "unchanged": 0}
+
+    now = datetime.now()
+    stats = {"inserted": 0, "updated": 0, "expired": 0, "unchanged": 0}
+    select_sql = (
+        "SELECT ruleId, shiftCode, rowHash FROM dbo.tbl_ShiftPunchRules WITH (UPDLOCK, HOLDLOCK) WHERE isCurrent = 1"
+        if engine.dialect.name == "mssql"
+        else "SELECT ruleId, shiftCode, rowHash FROM dbo.tbl_ShiftPunchRules WHERE isCurrent = 1"
+    )
+
     with engine.begin() as conn:
-        conn.execute(text("DELETE FROM dbo.tbl_ShiftPunchRules"))
-        conn.execute(
-            text(
-                "INSERT INTO dbo.tbl_ShiftPunchRules (shiftCode, expectedPunches, sourceUpdatedAt) "
-                "VALUES (:shiftCode, :expectedPunches, GETDATE())"
-            ),
-            payload,
-        )
-    return len(payload)
+        current_rows = conn.execute(text(select_sql)).mappings().all()
+        current_by_code = {str(r["shiftCode"]).strip().upper(): r for r in current_rows}
+
+        to_expire_ids: list[int] = []
+        to_insert: list[dict[str, object]] = []
+
+        for code, rec in sorted(rules.items()):
+            existing = current_by_code.get(code)
+            if existing is None:
+                stats["inserted"] += 1
+                to_insert.append({**rec, "effectiveFrom": now, "sourceUpdatedAt": now})
+            elif existing["rowHash"] != rec["rowHash"]:
+                stats["updated"] += 1
+                to_expire_ids.append(int(existing["ruleId"]))
+                to_insert.append({**rec, "effectiveFrom": now, "sourceUpdatedAt": now})
+            else:
+                stats["unchanged"] += 1
+
+        for code, existing in current_by_code.items():
+            if code not in rules:
+                stats["expired"] += 1
+                to_expire_ids.append(int(existing["ruleId"]))
+
+        if to_expire_ids:
+            conn.execute(
+                text(
+                    "UPDATE dbo.tbl_ShiftPunchRules "
+                    "SET isCurrent = 0, effectiveTo = :now, sourceUpdatedAt = :now "
+                    "WHERE ruleId = :ruleId AND isCurrent = 1"
+                ),
+                [{"ruleId": rid, "now": now} for rid in to_expire_ids],
+            )
+
+        if to_insert:
+            conn.execute(
+                text(
+                    "INSERT INTO dbo.tbl_ShiftPunchRules ("
+                    "shiftCode, rawShiftCode, deptName, roleCode, branchCode, shiftShortName, "
+                    "shiftDescription, shiftStartTime, shiftEndTime, expectedPunches, "
+                    "breakMinutes, paidHours, notes, rowHash, effectiveFrom, effectiveTo, isCurrent, sourceUpdatedAt"
+                    ") VALUES ("
+                    ":shiftCode, :rawShiftCode, :deptName, :roleCode, :branchCode, :shiftShortName, "
+                    ":shiftDescription, :shiftStartTime, :shiftEndTime, :expectedPunches, "
+                    ":breakMinutes, :paidHours, :notes, :rowHash, :effectiveFrom, NULL, 1, :sourceUpdatedAt"
+                    ")"
+                ),
+                to_insert,
+            )
+
+    return stats
 
 
-def sync_shift_punch_rules(engine) -> int:
-    """Fetch latest shift punch rules from Google Drive and persist to SQL Server."""
+def sync_shift_punch_rules(engine) -> dict[str, int]:
+    """Fetch latest shift rules from Google Drive and apply SCD2 updates to SQL Server."""
     rules = fetch_shift_punch_rules()
-    count = upsert_shift_punch_rules(engine, rules)
-    log.info("Synced %d shift punch rules into dbo.tbl_ShiftPunchRules.", count)
-    return count
+    stats = apply_scd2_shift_punch_rules(engine, rules)
+    log.info(
+        "Synced %d shift punch rules (SCD2: +%d new, ~%d updated, -%d expired, =%d unchanged).",
+        len(rules),
+        stats["inserted"],
+        stats["updated"],
+        stats["expired"],
+        stats["unchanged"],
+    )
+    return stats
 
 
 def main(argv=None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-    parser = argparse.ArgumentParser(description="Sync shift punch rules from Google Drive to SQL Server")
+    parser = argparse.ArgumentParser(description="Sync shift punch rules (SCD2) from Google Drive to SQL Server")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
     rules = fetch_shift_punch_rules()
     log.info("Parsed %d shift punch rules from Google Drive.", len(rules))
     if args.dry_run:
-        for code, count in sorted(rules.items()):
-            print(f"{code}: {count}")
+        for code, rec in sorted(rules.items()):
+            print(f"{code}: expected={rec['expectedPunches']} | {rec['shiftStartTime']}-{rec['shiftEndTime']}")
         return 0
 
     engine = create_mssql_engine(pool_recycle=1800)
     try:
-        upsert_shift_punch_rules(engine, rules)
+        apply_scd2_shift_punch_rules(engine, rules)
     finally:
         engine.dispose()
     return 0

@@ -492,14 +492,18 @@ class ShiftPunchRulesTests(unittest.TestCase):
         from src.syncShiftPunchRules import parse_shift_punch_rules
 
         rows = [
-            ("Title", None, None),
-            ("Bộ Phận", "Tên Ca", "Số lần chấm ra/vào"),
-            ("BÁN HÀNG", "CN1_XLDH_Ca1", "2"),
-            ("KHO HÀNG", "CN1_TLVH_CĐ", 4.0),
-            ("KHO HÀNG", "", "2"),
+            ("Title", None, None, None),
+            ("Bộ Phận", "Tên Ca", "Số lần chấm ra/vào", "Nghỉ Ca"),
+            ("BÁN HÀNG", "CN1_XLDH_Ca1", "2", 30.0),
+            ("KHO HÀNG", "CN1_TLVH_CĐ", 4.0, 90.0),
+            ("KHO HÀNG", "", "2", None),
         ]
         rules = parse_shift_punch_rules(rows)
-        self.assertEqual(rules, {"CN1_XLDH_CA1": 2, "CN1_TLVH_CD": 4})
+        self.assertEqual(set(rules.keys()), {"CN1_XLDH_CA1", "CN1_TLVH_CD"})
+        self.assertEqual(rules["CN1_XLDH_CA1"]["expectedPunches"], 2)
+        self.assertEqual(rules["CN1_XLDH_CA1"]["deptName"], "BÁN HÀNG")
+        self.assertEqual(rules["CN1_TLVH_CD"]["expectedPunches"], 4)
+        self.assertEqual(str(rules["CN1_TLVH_CD"]["breakMinutes"]), "90.00")
 
     def test_parse_shift_punch_rules_rejects_missing_headers(self) -> None:
         from src.syncShiftPunchRules import parse_shift_punch_rules
@@ -524,6 +528,73 @@ class ShiftPunchRulesTests(unittest.TestCase):
 
         with self.assertRaises(RuntimeError):
             parse_shift_punch_rules([("Tên Ca", "Số lần chấm ra/vào"), ("CN1_A", "2.0000000000000001")])
+
+    def test_apply_scd2_tracks_insert_unchanged_update_and_expire(self) -> None:
+        from sqlalchemy import create_engine, text
+
+        from src.syncShiftPunchRules import apply_scd2_shift_punch_rules, parse_shift_punch_rules
+
+        engine = create_engine("sqlite:///:memory:")
+        with engine.begin() as conn:
+            conn.execute(text("ATTACH DATABASE ':memory:' AS dbo"))
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE dbo.tbl_ShiftPunchRules (
+                        ruleId INTEGER PRIMARY KEY AUTOINCREMENT,
+                        shiftCode TEXT NOT NULL,
+                        rawShiftCode TEXT NOT NULL,
+                        deptName TEXT,
+                        roleCode TEXT,
+                        branchCode TEXT,
+                        shiftShortName TEXT,
+                        shiftDescription TEXT,
+                        shiftStartTime TEXT,
+                        shiftEndTime TEXT,
+                        expectedPunches INTEGER NOT NULL,
+                        breakMinutes NUMERIC,
+                        paidHours NUMERIC,
+                        notes TEXT,
+                        rowHash TEXT NOT NULL,
+                        effectiveFrom TEXT NOT NULL,
+                        effectiveTo TEXT,
+                        isCurrent INTEGER NOT NULL,
+                        sourceUpdatedAt TEXT NOT NULL
+                    )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX dbo.UX_tbl_ShiftPunchRules_Current "
+                    "ON tbl_ShiftPunchRules (shiftCode) WHERE isCurrent = 1"
+                )
+            )
+
+        r1 = parse_shift_punch_rules([("Tên Ca", "Số lần chấm ra/vào"), ("CN1_A", "2"), ("CN1_B", "4")])
+        self.assertEqual(apply_scd2_shift_punch_rules(engine, r1), {"inserted": 2, "updated": 0, "expired": 0, "unchanged": 0})
+        self.assertEqual(apply_scd2_shift_punch_rules(engine, r1), {"inserted": 0, "updated": 0, "expired": 0, "unchanged": 2})
+
+        r2 = parse_shift_punch_rules([("Tên Ca", "Số lần chấm ra/vào"), ("CN1_A", "4"), ("CN1_C", "2")])
+        self.assertEqual(apply_scd2_shift_punch_rules(engine, r2), {"inserted": 1, "updated": 1, "expired": 1, "unchanged": 0})
+
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT shiftCode, expectedPunches, isCurrent, effectiveTo FROM dbo.tbl_ShiftPunchRules ORDER BY ruleId")
+            ).fetchall()
+        self.assertEqual(len(rows), 4)
+        active = {r[0]: r[1] for r in rows if r[2] == 1}
+        self.assertEqual(active, {"CN1_A": 4, "CN1_C": 2})
+        expired = [r for r in rows if r[2] == 0]
+        self.assertEqual(len(expired), 2)
+        self.assertTrue(all(r[3] is not None for r in expired))
+
+    def test_parse_shift_punch_rules_rejects_overflow_and_non_finite(self) -> None:
+        from src.syncShiftPunchRules import parse_shift_punch_rules
+
+        for bad_punches, bad_break in [("Infinity", "0"), ("2147483648", "0"), ("2", "99999999.999"), ("2", "1e40")]:
+            with self.assertRaises(RuntimeError):
+                parse_shift_punch_rules([("Tên Ca", "Số lần chấm ra/vào", "Nghỉ Ca"), ("CN1_X", bad_punches, bad_break)])
 
 
 if __name__ == "__main__":

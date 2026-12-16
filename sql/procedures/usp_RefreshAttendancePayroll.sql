@@ -205,9 +205,10 @@ BEGIN
         OUTER APPLY (
             SELECT TOP 1 r.expectedPunches
             FROM dbo.tbl_ShiftPunchRules r
-            WHERE UPPER(LTRIM(RTRIM(r.shiftCode))) COLLATE SQL_Latin1_General_CP1_CI_AI
+            WHERE r.isCurrent = 1
+              AND UPPER(LTRIM(RTRIM(r.shiftCode))) COLLATE SQL_Latin1_General_CP1_CI_AI
                 = UPPER(LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(c.shiftAssigned, N'Đ', 'D'), N'đ', 'd'), N'Ð', 'D')))) COLLATE SQL_Latin1_General_CP1_CI_AI
-            ORDER BY r.shiftCode
+            ORDER BY r.effectiveFrom DESC
         ) spr
     )
     INSERT INTO dbo.stg_AttendanceProcessedPunches

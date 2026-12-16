@@ -4,17 +4,19 @@ Attendance schedule extraction (Gemini OCR), daily Google Sheets review sync, an
 
 ## Structure
 
-- `sql/ddl/` — Idempotent SQL Server table definitions (`001_weekly_extractScheduleFromPic.sql` .. `004_payroll_prelim_final.sql`)
-- `sql/procedures/` — `usp_RefreshAttendancePayroll.sql` and `usp_GetAttendanceReport.sql`
+- `sql/ddl/` — Idempotent SQL Server table definitions (`001_weekly_pic_extract.sql` .. `006_payroll_period_control.sql`)
+- `sql/procedures/` — `usp_RefreshAttendancePayroll.sql`, `usp_GetAttendanceReport.sql`, and `usp_PayrollPeriodLifecycle.sql`
 - `sql/reports/` — `final_attendance_payroll.sql`
 - `src/common.py` — Shared text normalization, `RunLog` (PostgreSQL `masterRun`), and SQL Server engine helpers
 - `src/extractScheduleFromPic.py` — Weekly schedule image OCR -> `dbo.tbl_weeklyAttendancePicExtract`
 - `src/syncDailyReviewGsheet.py` — Daily schedule review sync -> Google Sheets (`Sheet1`, `Prelim Review`)
+- `src/syncShiftPunchRules.py` — SCD Type 2 sync of `'Ca Lam Viec'` shift punch rules -> `dbo.tbl_ShiftPunchRules`
 - `src/ingestReviewedToMssql.py` — Reviewed schedule sync -> `dbo.tbl_attendanceSchedDailyApproved` + `FINAL` payroll SP
-- `src/exportPayrollReport.py` — Formatted 3-tab Excel payroll report (`Summary by Employee`, `Detail by Employee`, `Daily Detail`)
+- `src/exportPayrollReport.py` — Formatted multi-tab Excel payroll report (`Summary by Employee`, `Detail by Employee`, `Tổng Công`, `Daily Detail`, `Action Items`, `Dashboard`, plus hidden `Quy Tắc Nghiệp Vụ`)
 - `src/runAttendanceDaily.py` — Flexible daily orchestrator (`--phase morning|evening|all`)
 - `ops/launchd/` — macOS `launchd` templates (`08:30` morning, `17:30` evening)
 - `tests/` — Unit tests (`make check`)
+- `docs/PLAYBOOK_AND_SOP.md` — Complete training playbook, business rules, month-close SOP, and troubleshooting runbook
 
 ## Setup & Verification
 

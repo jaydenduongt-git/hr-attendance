@@ -72,20 +72,42 @@ dbo.tbl_ShiftPunchRules                                                       |
 
 ## 3. Business & Payroll Calculation Rules
 
-### A. Special Attendance & Overtime Rules (`usp_RefreshAttendancePayroll.sql`)
+### A. Punch Windowing, Cross-Day Sequencing & Pairing (`usp_RefreshAttendancePayroll.sql`)
+
+1. **Cross-Day Shift Sequencing (`#ShiftEdges` / `CTE_Windows`):**
+   - Isolated shifts collect punches from `[ShiftStartDT - 300m, ShiftEndDT + 300m]` (`±5h`). Unscheduled `AUTO_10H` rows strictly use `[00:00, 24:00)` of `attendanceDate`.
+   - Adjacent shifts on the **same day** OR **across days within `<= 600` minutes (`10h`)** split the gap cleanly (`GioCham > WindowStart AND GioCham <= WindowEnd`) so a punch cannot belong to two shifts:
+     - **Gap `> 120m` (and `<= 600m` across days):** split at the exact **midpoint** (`PrevEnd + gap/2` / `ShiftEnd + gap/2`).
+     - **Gap `<= 120m` (back-to-back):** `WindowStart = ShiftStartDT - 60m`, `WindowEnd = ShiftEndDT + 60m`.
+   - **Example (`PMK00034`, `12-05` → `12-06`):** Shift ends `22:00` on `12-05` and next shift starts `03:00` on `12-06` (`300m <= 600m`). Midpoint = `00:30` on `12-06`. A `22:00:20` checkout on `12-05` stays strictly in `12-05` instead of leaking into `12-06`.
+
+2. **3-Punch Neighbor Culling (`HasNext` / `HasPrev`) & 2-Punch First/Last Pairing:**
+   - When `TotalPunches = 3` and a neighboring shift exists, `HasNext = 1` drops `clock3` only if `clock3_dt > ShiftEndDT` and it is **strictly closer to `NextShiftStartDT` than to `ShiftEndDT`** (or `>= ShiftEndDT - 90m` when `NextShiftStartDT = ShiftEndDT`). `HasPrev` is symmetric.
+   - If `HasNext = 0 AND HasPrev = 0` and `expectedPunches = 2` with `TotalPunches > 2`, pairing takes **first punch (`clock1_raw`) → last punch (`last_raw`)** and flags **`Excess Punches`** (`Dư Lần Chấm Công`, `Exception Review = 1`).
+   - **Example (`PMK00016`, `12-03`):** `CN2_KH_CA3` (`03:30–07:30`, next shift `CA4` at `11:00`) had 3 punches: `03:23:54`, `03:29:39` *(double-tap)*, `07:42:03`. Since `07:42:03` is 12m after `CA3` and 3h18m before `CA4`, `HasNext = 0`, so `CA3` pairs `03:23:54 → 07:42:03` (`4.20h`) instead of discarding `07:42:03`.
+
+3. **Schedule Clamping & Midnight Rollover Guard:**
+   - `clock1Adj` clamps up to `shiftStartTime` unless `allowCheckInEarly = 1`; final checkout (`clock2Adj` or `clock4Adj`) clamps down to `shiftEndTime` unless `allowCheckOutLate = 1`.
+   - `+86400s` (midnight rollover) applies **only** when `clock2Adj < clock1Adj` and either: (a) the shift crosses midnight (`shiftEndTime < shiftStartTime`), (b) `AUTO_10H` (`shiftStartTime IS NULL`), or (c) **raw** `clock2 < clock1` with wrapped duration `<= 57,600s` (`16h`). Otherwise, inverted clamped punches evaluate to **`0`** instead of `~24h`.
+   - **Examples:**
+     - *Legitimate midnight OT:* `12:00–22:00` clocking out at `02:55:13` (`clock2 < clock1`, `14.92h <= 16h`) → **`895` min** preserved.
+     - *Clamping inversion:* `03:23:54 → 03:29:39` on a `03:30–07:30` shift clamps to `03:30:00 → 03:29:39` (`clock2 >= clock1` raw) → **`0` min** (never `1,440` min).
+
+4. **4-Punch Break Deduction & Invalid Punch States:**
+   - 4-punch shifts sum `(clock1→clock2) + (clock3→clock4)`, automatically excluding the mid-shift lunch break (`~1h`).
+   - `No Punch`, `Missed Clock In`, `Missed Clock Out`, `Missed Final Clock Out`, `> 2 Shifts`, and `Overlapping Shifts` (same-day or cross-day) set `isValid = 0` (`0` minutes) until resolved by HR. *(Consecutive shifts without a mid-day handover punch like `PMK00146` on `12-02` & `12-04` will fail with `Missed Clock Out`/`In` unless a handover punch exists or HR approves a single combined shift.)*
+
+### B. Special Attendance & Overtime Rules (`usp_RefreshAttendancePayroll.sql`)
 1. **Flat 10-Hour Employees (`PMK00018`, `PMK00062`):**
-   - On any day they have a punch in `dbo.CheckInOut` (inside the shift window on scheduled days, or any punch on unscheduled `AUTO_10H` days), they receive **600 minutes** (480 regular day + 120 OT, `1.00` Công, `nightMinutesAdj = 0`).
+   - On any day they have a punch in `dbo.CheckInOut` (inside the shift window on scheduled days, or any punch on unscheduled `AUTO_10H` days `[00:00, 24:00)`), they receive **600 minutes** (480 regular day + 120 OT, `1.00` Công, `nightMinutesAdj = 0`).
+   - **Example (`PMK00018`, `12-01`):** Punches `04:45:01 → 15:59:03` (`11.23h` actual) → paid **`10.00h` (`600` min)** per flat-10h driver rule.
 2. **Driver Shifts (`%TX%`):**
    - Any `%TX%` shift with at least one punch (excluding `No Punch`) and daily total `< 600` minutes is topped up to **600 minutes** (480 regular + 120 OT, `1.00` Công) on `LongestShiftSeq = 1` (the employee's longest shift that day).
-3. **Excess Punches (`Số lần chấm ra/vào`):**
-   - Expected punch counts (`1..100`, typically `2` or `4`) come from `dbo.tbl_ShiftPunchRules` (`isCurrent = 1`).
-   - Evaluated after `> 2 Shifts` and `Overlapping Shifts`: if `cTotal > expectedPunches` (excluding `AUTO_10H` and unmapped shifts), flagged **`Excess Punches`** → **`[Trạng Thái Chấm Công] = N'Dư Lần Chấm Công'`** and **`[Exception Review] = 1`**.
-   - Paid hours remain valid (`isValid = 1`); for `expectedPunches = 2` with `cTotal > 2`, pairing uses **first punch → last punch** (`clock1` → `last_raw`).
-4. **Daily Bucket Split:**
+3. **Daily Bucket Split:**
    - Regular: first `480` minutes (`8h`); OT: minutes `> 480`; Night: `22:00`–`06:00`; `Công = ROUND(MIN(1.00, dailyMins / 480.0), 2)`.
 
-### B. Excel Report (`exportPayrollReport.py`) & `Tổng Công` Color Legend
-- **Tabs:** `Summary by Employee`, `Detail by Employee` (2-decimal hours), `Tổng Công` (one sheet per month in range), `Daily Detail`, `Action Items`, `Dashboard`, and hidden `Quy Tắc Nghiệp Vụ`. *(Note: `DETAIL_SQL` excludes rows with blank `branch`.)*
+### C. Excel Report (`exportPayrollReport.py`) & `Tổng Công` Color Legend
+- **Tabs:** `Summary by Employee`, `Detail by Employee` (2-decimal hours), `Tổng Công` (one sheet per month in range), `Daily Detail`, `Action Items`, `Dashboard`, and hidden `Quy Tắc Nghiệp Vụ`. *(Note: `DETAIL_SQL` filters `WHERE branch IS NOT NULL` — employees missing from `dbo.NHANVIEN` such as `PMK00201` have `branch = NULL` and are excluded until added to `dbo.NHANVIEN`.)*
 - **`Tổng Công` Cell Highlights (`F:AJ`):**
   - **Yellow Fill (`#FEF08A`):** `Vào Trễ >= 5` minutes (`Đi trễ >= 5p`).
   - **Blue Fill (`#CFE2FF`):** Punched at `>= 2` distinct non-blank `TenMay` devices in `dbo.CheckInOut` that day (`Chấm >= 2 chi nhánh`).

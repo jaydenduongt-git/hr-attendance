@@ -621,6 +621,9 @@ class ShiftPunchRulesTests(unittest.TestCase):
         self.assertIn("c.PrevPunchDT <= p.WindowStart", sql_text)
         self.assertIn("tbl_AttendanceExtraShiftCandidate", sql_text)
         self.assertIn("tbl_AttendanceExtraShiftApproved", sql_text)
+        # allowCheckOutLate=1 extends WindowEnd to NextShiftStartDT - 30m
+        self.assertIn("s.PrevAllowCheckOutLate = 1 AND ISNULL(s.allowCheckInEarly, 0) = 0", sql_text)
+        self.assertIn("ISNULL(s.allowCheckOutLate, 0) = 1 AND s.NextAllowCheckInEarly = 0", sql_text)
 
     def test_parse_extra_rows_approves_multiple_and_isolates_errors(self) -> None:
         from src.ingestReviewedToMssql import parse_extra_rows, parse_rows

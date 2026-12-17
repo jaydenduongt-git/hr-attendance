@@ -284,36 +284,42 @@ BEGIN
         employeeNum VARCHAR(50) NOT NULL,
         attendanceDate DATE NOT NULL,
         BaseStartDT DATETIME NOT NULL,
-        BaseEndDT DATETIME NOT NULL
+        BaseEndDT DATETIME NOT NULL,
+        allowCheckInEarly BIT NOT NULL DEFAULT 0,
+        allowCheckOutLate BIT NOT NULL DEFAULT 0
     );
-    INSERT INTO #ShiftEdges (attendanceRowId, employeeNum, attendanceDate, BaseStartDT, BaseEndDT)
-    SELECT attendanceRowId, employeeNum, CAST(attendanceDate AS DATE), BaseStartDT, BaseEndDT
+    INSERT INTO #ShiftEdges (attendanceRowId, employeeNum, attendanceDate, BaseStartDT, BaseEndDT, allowCheckInEarly, allowCheckOutLate)
+    SELECT attendanceRowId, employeeNum, CAST(attendanceDate AS DATE), BaseStartDT, BaseEndDT, ISNULL(allowCheckInEarly, 0), ISNULL(allowCheckOutLate, 0)
     FROM dbo.stg_AttendanceBase
     WHERE shiftAssigned <> 'AUTO_10H' AND BaseStartDT IS NOT NULL AND BaseEndDT IS NOT NULL;
 
     IF @RunMode = 'PRELIM'
-        INSERT INTO #ShiftEdges (attendanceRowId, employeeNum, attendanceDate, BaseStartDT, BaseEndDT)
+        INSERT INTO #ShiftEdges (attendanceRowId, employeeNum, attendanceDate, BaseStartDT, BaseEndDT, allowCheckInEarly, allowCheckOutLate)
         SELECT NULL,
                tc.employeeNum,
                CAST(tc.attendanceDate AS DATE),
                DATEADD(MINUTE, DATEDIFF(MINUTE, CAST('00:00:00' AS TIME), CAST(ca.GioVaoLamViec AS TIME)), CAST(CAST(tc.attendanceDate AS DATE) AS DATETIME)),
                CASE WHEN CAST(ca.GioKetThucLamViec AS TIME) < CAST(ca.GioVaoLamViec AS TIME)
                     THEN DATEADD(DAY, 1, DATEADD(MINUTE, DATEDIFF(MINUTE, CAST('00:00:00' AS TIME), CAST(ca.GioKetThucLamViec AS TIME)), CAST(CAST(tc.attendanceDate AS DATE) AS DATETIME)))
-                    ELSE DATEADD(MINUTE, DATEDIFF(MINUTE, CAST('00:00:00' AS TIME), CAST(ca.GioKetThucLamViec AS TIME)), CAST(CAST(tc.attendanceDate AS DATE) AS DATETIME)) END
+                    ELSE DATEADD(MINUTE, DATEDIFF(MINUTE, CAST('00:00:00' AS TIME), CAST(ca.GioKetThucLamViec AS TIME)), CAST(CAST(tc.attendanceDate AS DATE) AS DATETIME)) END,
+               ISNULL(tc.allowCheckInEarly, 0),
+               ISNULL(tc.allowCheckOutLate, 0)
         FROM dbo.tbl_attendanceSchedDailyReview tc
         OUTER APPLY (SELECT TOP 1 s.GioVaoLamViec, s.GioKetThucLamViec FROM dbo.CaLamViecNew s WHERE s.CaLamViec = tc.shiftAssigned ORDER BY s.MaCaLamViec) ca
         WHERE tc.shiftAssigned <> 'AUTO_10H'
           AND EXISTS (SELECT 1 FROM #NeighborDates n WHERE n.attendanceDate = CAST(tc.attendanceDate AS DATE))
           AND ca.GioVaoLamViec IS NOT NULL AND ca.GioKetThucLamViec IS NOT NULL;
     ELSE
-        INSERT INTO #ShiftEdges (attendanceRowId, employeeNum, attendanceDate, BaseStartDT, BaseEndDT)
+        INSERT INTO #ShiftEdges (attendanceRowId, employeeNum, attendanceDate, BaseStartDT, BaseEndDT, allowCheckInEarly, allowCheckOutLate)
         SELECT NULL,
                tc.employeeNum,
                CAST(tc.attendanceDate AS DATE),
                DATEADD(MINUTE, DATEDIFF(MINUTE, CAST('00:00:00' AS TIME), CAST(ca.GioVaoLamViec AS TIME)), CAST(CAST(tc.attendanceDate AS DATE) AS DATETIME)),
                CASE WHEN CAST(ca.GioKetThucLamViec AS TIME) < CAST(ca.GioVaoLamViec AS TIME)
                     THEN DATEADD(DAY, 1, DATEADD(MINUTE, DATEDIFF(MINUTE, CAST('00:00:00' AS TIME), CAST(ca.GioKetThucLamViec AS TIME)), CAST(CAST(tc.attendanceDate AS DATE) AS DATETIME)))
-                    ELSE DATEADD(MINUTE, DATEDIFF(MINUTE, CAST('00:00:00' AS TIME), CAST(ca.GioKetThucLamViec AS TIME)), CAST(CAST(tc.attendanceDate AS DATE) AS DATETIME)) END
+                    ELSE DATEADD(MINUTE, DATEDIFF(MINUTE, CAST('00:00:00' AS TIME), CAST(ca.GioKetThucLamViec AS TIME)), CAST(CAST(tc.attendanceDate AS DATE) AS DATETIME)) END,
+               ISNULL(tc.allowCheckInEarly, 0),
+               ISNULL(tc.allowCheckOutLate, 0)
         FROM dbo.tbl_attendanceSchedDailyApproved tc
         OUTER APPLY (SELECT TOP 1 s.GioVaoLamViec, s.GioKetThucLamViec FROM dbo.CaLamViecNew s WHERE s.CaLamViec = tc.shiftAssigned ORDER BY s.MaCaLamViec) ca
         WHERE ISNULL(tc.IsDeleted, 0) = 0
@@ -321,8 +327,8 @@ BEGIN
           AND EXISTS (SELECT 1 FROM #NeighborDates n WHERE n.attendanceDate = CAST(tc.attendanceDate AS DATE))
           AND ca.GioVaoLamViec IS NOT NULL AND ca.GioKetThucLamViec IS NOT NULL;
 
-    INSERT INTO #ShiftEdges (attendanceRowId, employeeNum, attendanceDate, BaseStartDT, BaseEndDT)
-    SELECT NULL, a.employeeNum, a.attendanceDate, a.startDate, a.endDate
+    INSERT INTO #ShiftEdges (attendanceRowId, employeeNum, attendanceDate, BaseStartDT, BaseEndDT, allowCheckInEarly, allowCheckOutLate)
+    SELECT NULL, a.employeeNum, a.attendanceDate, a.startDate, a.endDate, ISNULL(a.allowCheckInEarly, 1), ISNULL(a.allowCheckOutLate, 1)
     FROM dbo.tbl_AttendanceExtraShiftApproved a
     WHERE ISNULL(a.IsDeleted, 0) = 0
       AND EXISTS (SELECT 1 FROM #NeighborDates n WHERE n.attendanceDate = a.attendanceDate);
@@ -342,21 +348,33 @@ BEGIN
         SELECT e.attendanceRowId, e.employeeNum, e.attendanceDate, e.BaseStartDT, e.BaseEndDT,
                LEAD(e.BaseStartDT) OVER (PARTITION BY e.employeeNum ORDER BY e.BaseStartDT, e.BaseEndDT, ISNULL(e.attendanceRowId, 0)) AS nStart,
                LEAD(e.attendanceDate) OVER (PARTITION BY e.employeeNum ORDER BY e.BaseStartDT, e.BaseEndDT, ISNULL(e.attendanceRowId, 0)) AS nDate,
+               LEAD(e.allowCheckInEarly) OVER (PARTITION BY e.employeeNum ORDER BY e.BaseStartDT, e.BaseEndDT, ISNULL(e.attendanceRowId, 0)) AS nEarly,
                LAG(e.BaseEndDT) OVER (PARTITION BY e.employeeNum ORDER BY e.BaseStartDT, e.BaseEndDT, ISNULL(e.attendanceRowId, 0)) AS pEnd,
-               LAG(e.attendanceDate) OVER (PARTITION BY e.employeeNum ORDER BY e.BaseStartDT, e.BaseEndDT, ISNULL(e.attendanceRowId, 0)) AS pDate
+               LAG(e.attendanceDate) OVER (PARTITION BY e.employeeNum ORDER BY e.BaseStartDT, e.BaseEndDT, ISNULL(e.attendanceRowId, 0)) AS pDate,
+               LAG(e.allowCheckOutLate) OVER (PARTITION BY e.employeeNum ORDER BY e.BaseStartDT, e.BaseEndDT, ISNULL(e.attendanceRowId, 0)) AS pLate
         FROM #ShiftEdges e
     ),
     CTE_Sequence AS (
         SELECT b.*, b.BaseStartDT AS ShiftStartDT, b.BaseEndDT AS ShiftEndDT,
                CASE WHEN s.nStart IS NOT NULL AND (s.nDate = b.attendanceDate OR DATEDIFF(MINUTE, b.BaseEndDT, s.nStart) <= 600) THEN s.nStart END AS NextShiftStartDT,
-               CASE WHEN s.pEnd IS NOT NULL AND (s.pDate = b.attendanceDate OR DATEDIFF(MINUTE, s.pEnd, b.BaseStartDT) <= 600) THEN s.pEnd END AS PrevShiftEndDT
+               CASE WHEN s.pEnd IS NOT NULL AND (s.pDate = b.attendanceDate OR DATEDIFF(MINUTE, s.pEnd, b.BaseStartDT) <= 600) THEN s.pEnd END AS PrevShiftEndDT,
+               ISNULL(s.nEarly, 0) AS NextAllowCheckInEarly,
+               ISNULL(s.pLate, 0) AS PrevAllowCheckOutLate
         FROM dbo.stg_AttendanceBase b
         LEFT JOIN CTE_Seq s ON s.attendanceRowId = b.attendanceRowId
     ),
     CTE_Windows AS (
         SELECT s.*,
-               ISNULL(CASE WHEN s.PrevShiftEndDT IS NOT NULL AND s.ShiftStartDT >= s.PrevShiftEndDT THEN CASE WHEN DATEDIFF(MINUTE, s.PrevShiftEndDT, s.ShiftStartDT) <= 120 THEN DATEADD(MINUTE, -60, s.ShiftStartDT) ELSE DATEADD(SECOND, DATEDIFF(SECOND, s.PrevShiftEndDT, s.ShiftStartDT) / 2, s.PrevShiftEndDT) END ELSE DATEADD(MINUTE, -300, s.ShiftStartDT) END, CAST(s.attendanceDate AS DATETIME)) AS WindowStart,
-               ISNULL(CASE WHEN s.NextShiftStartDT IS NOT NULL AND s.NextShiftStartDT >= s.ShiftEndDT THEN CASE WHEN DATEDIFF(MINUTE, s.ShiftEndDT, s.NextShiftStartDT) <= 120 THEN DATEADD(MINUTE, 60, s.ShiftEndDT) ELSE DATEADD(SECOND, DATEDIFF(SECOND, s.ShiftEndDT, s.NextShiftStartDT) / 2, s.ShiftEndDT) END ELSE DATEADD(MINUTE, 300, s.ShiftEndDT) END, DATEADD(DAY, 1, CAST(s.attendanceDate AS DATETIME))) AS WindowEnd
+               ISNULL(CASE WHEN s.PrevShiftEndDT IS NOT NULL AND s.ShiftStartDT >= s.PrevShiftEndDT
+                           THEN CASE WHEN DATEDIFF(MINUTE, s.PrevShiftEndDT, s.ShiftStartDT) <= 120 THEN DATEADD(MINUTE, -60, s.ShiftStartDT)
+                                     WHEN s.PrevAllowCheckOutLate = 1 AND ISNULL(s.allowCheckInEarly, 0) = 0 AND DATEDIFF(MINUTE, s.PrevShiftEndDT, s.ShiftStartDT) > 60 THEN DATEADD(MINUTE, -30, s.ShiftStartDT)
+                                     ELSE DATEADD(SECOND, DATEDIFF(SECOND, s.PrevShiftEndDT, s.ShiftStartDT) / 2, s.PrevShiftEndDT) END
+                           ELSE DATEADD(MINUTE, -300, s.ShiftStartDT) END, CAST(s.attendanceDate AS DATETIME)) AS WindowStart,
+               ISNULL(CASE WHEN s.NextShiftStartDT IS NOT NULL AND s.NextShiftStartDT >= s.ShiftEndDT
+                           THEN CASE WHEN DATEDIFF(MINUTE, s.ShiftEndDT, s.NextShiftStartDT) <= 120 THEN DATEADD(MINUTE, 60, s.ShiftEndDT)
+                                     WHEN ISNULL(s.allowCheckOutLate, 0) = 1 AND s.NextAllowCheckInEarly = 0 AND DATEDIFF(MINUTE, s.ShiftEndDT, s.NextShiftStartDT) > 60 THEN DATEADD(MINUTE, -30, s.NextShiftStartDT)
+                                     ELSE DATEADD(SECOND, DATEDIFF(SECOND, s.ShiftEndDT, s.NextShiftStartDT) / 2, s.ShiftEndDT) END
+                           ELSE DATEADD(MINUTE, 300, s.ShiftEndDT) END, DATEADD(DAY, 1, CAST(s.attendanceDate AS DATETIME))) AS WindowEnd
         FROM CTE_Sequence s
     ),
     CTE_RawPunches AS (

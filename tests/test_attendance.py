@@ -608,8 +608,10 @@ class ShiftPunchRulesTests(unittest.TestCase):
         # 2-punch first/last selection must check original TotalPunches > 2
         self.assertIn("c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2", sql_text)
         # Midnight +86400 rollover must guard against clamping inversions while preserving midnight OT
-        self.assertIn("DATEDIFF(SECOND, p.clock1Adj, p.clock2Adj) + 86400 <= 57600", sql_text)
+        self.assertIn("DATEDIFF(SECOND, p.clock1Adj, COALESCE(p.clock4Adj, p.clock2Adj)) + 86400 <= 57600", sql_text)
         self.assertIn("DATEDIFF(SECOND, o.clock1Adj, COALESCE(o.clock4Adj, o.clock2Adj)) + 86400 <= 57600", sql_text)
+        # 4-punch paid lunch: continuous clock1 -> clock4 span
+        self.assertIn("0 AS p2_a,", sql_text)
         # Fixed 10h override for PMK00018/PMK00062 restored
         self.assertIn("CASE WHEN d.employeeNum IN ('PMK00018', 'PMK00062') THEN 1 ELSE 0 END AS IsFixed10hEmp", sql_text)
         # Cross-day shift sequencing via #ShiftEdges with nullable attendanceRowId and 600-min neighbor cap

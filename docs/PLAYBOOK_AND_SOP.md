@@ -93,8 +93,8 @@ dbo.tbl_ShiftPunchRules                                                       |
      - *Legitimate midnight OT:* `12:00–22:00` clocking out at `02:55:13` (`clock2 < clock1`, `14.92h <= 16h`) → **`895` min** preserved.
      - *Clamping inversion:* `03:23:54 → 03:29:39` on a `03:30–07:30` shift clamps to `03:30:00 → 03:29:39` (`clock2 >= clock1` raw) → **`0` min** (never `1,440` min).
 
-4. **4-Punch Break Deduction & Invalid Punch States:**
-   - 4-punch shifts sum `(clock1→clock2) + (clock3→clock4)`, automatically excluding the mid-shift lunch break (`~1h`).
+4. **4-Punch Continuous Span (Paid Lunch) & Invalid Punch States:**
+   - 4-punch shifts count the continuous span **`clock1 → clock4`** (working through lunch — no mid-shift break deduction), while keeping all 4 punches visible in `Daily Detail`.
    - `No Punch`, `Missed Clock In`, `Missed Clock Out`, `Missed Final Clock Out`, `> 2 Shifts`, and `Overlapping Shifts` (same-day or cross-day) set `isValid = 0` (`0` minutes) until resolved by HR. *(Consecutive shifts without a mid-day handover punch like `PMK00146` on `12-02` & `12-04` will fail with `Missed Clock Out`/`In` unless a handover punch exists or HR approves a single combined shift.)*
 
 5. **Ad-Hoc Callback Sessions (`Ca Phát Sinh`, `007_adhoc_sessions.sql`):**

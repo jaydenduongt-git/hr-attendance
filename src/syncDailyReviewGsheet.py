@@ -56,6 +56,7 @@ EXPECTED_HEADERS = [
     "Người Duyệt",
     "Người Cập Nhật",
     "Ghi Chú",
+    "Ca Phát Sinh",
 ]
 
 logging.basicConfig(
@@ -186,18 +187,44 @@ SELECT
     allowCheckOutLate AS [Cho Phép Về Trễ],
     approvedBy AS [Người Duyệt],
     reviewedBy AS [Người Cập Nhật],
-    notes AS [Ghi Chú]
+    notes AS [Ghi Chú],
+    CAST(NULL AS VARCHAR(10)) AS [Ca Phát Sinh]
 FROM dbo.tbl_attendanceSchedDailyReview
 WHERE
     attendanceDate >= CAST(:start_date AS DATE)
     AND attendanceDate <= CAST(:end_date AS DATE)
     AND reviewedBy IS NULL
+UNION ALL
+SELECT
+    c.employeeNum AS [Mã Nhân Viên],
+    nv.TenNhanVien AS [Tên Nhân Viên],
+    nv.TenChamCong AS [Tên Thường gọi],
+    CONVERT(VARCHAR(10), c.attendanceDate, 23) AS [Ngày Làm Việc],
+    CASE DATEPART(WEEKDAY, c.attendanceDate)
+        WHEN 1 THEN N'Chủ nhật' WHEN 2 THEN N'Thứ hai' WHEN 3 THEN N'Thứ ba'
+        WHEN 4 THEN N'Thứ tư' WHEN 5 THEN N'Thứ năm' WHEN 6 THEN N'Thứ sáu'
+        ELSE N'Thứ bảy' END AS [Thứ],
+    'PHAT_SINH_' + REPLACE(CONVERT(VARCHAR(5), CAST(c.clockInDate AS TIME), 108), ':', '') AS [Ca Làm Việc],
+    CONVERT(VARCHAR(8), c.clockInDate, 108) AS [Giờ Bắt Đầu Vào],
+    CONVERT(VARCHAR(8), c.clockOutDate, 108) AS [Giờ Kết Thúc Ca],
+    CAST(1 AS BIT) AS [Cho Phép Vào Sớm],
+    CAST(1 AS BIT) AS [Cho Phép Về Trễ],
+    CAST(NULL AS NVARCHAR(255)) AS [Người Duyệt],
+    CAST(NULL AS NVARCHAR(255)) AS [Người Cập Nhật],
+    N'Ca Phát Sinh (' + CAST(c.candidateMinutes AS NVARCHAR(10)) + N'p)' AS [Ghi Chú],
+    N'' AS [Ca Phát Sinh]
+FROM dbo.tbl_AttendanceExtraShiftCandidate c
+LEFT JOIN dbo.NHANVIEN nv ON LTRIM(RTRIM(UPPER(nv.MaNhanVien))) = LTRIM(RTRIM(UPPER(c.employeeNum)))
+WHERE c.runMode = 'PRELIM'
+  AND c.isPaired = 1
+  AND c.attendanceDate >= CAST(:start_date AS DATE)
+  AND c.attendanceDate <= CAST(:end_date AS DATE)
 ORDER BY
-    attendanceDate DESC,
-    notes,
-    employeeName COLLATE Latin1_General_BIN,
-    employeeNickName COLLATE Latin1_General_BIN,
-    shiftAssigned;
+    [Ngày Làm Việc] DESC,
+    [Ghi Chú],
+    [Tên Nhân Viên] COLLATE Latin1_General_BIN,
+    [Tên Thường gọi] COLLATE Latin1_General_BIN,
+    [Ca Làm Việc];
 """
 
 
@@ -279,6 +306,10 @@ def open_sheet():
 def ensure_headers(worksheet, expected_headers: list[str], *, dry_run: bool = False) -> None:
     existing_headers = [str(v).strip() for v in with_retry(worksheet.row_values, 1)]
     if not existing_headers:
+        if not dry_run:
+            with_retry(worksheet.update, values=[expected_headers], range_name="A1", value_input_option="RAW")
+        return
+    if existing_headers == expected_headers[:-1]:
         if not dry_run:
             with_retry(worksheet.update, values=[expected_headers], range_name="A1", value_input_option="RAW")
         return

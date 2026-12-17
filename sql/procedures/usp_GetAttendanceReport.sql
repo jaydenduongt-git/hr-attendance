@@ -31,8 +31,8 @@ BEGIN
         CONVERT(VARCHAR(10), g.attendanceDate, 23) AS [Ngày Làm Việc],
         g.TenKhuVuc AS [Chi Nhánh Mặc Định],
         g.TenPhongBan AS [Phòng Ban],
-        PARSENAME(REPLACE(t1.shiftAssigned, ''_'', ''.''), 3) AS [Chi Nhánh làm việc],
-        CASE WHEN t1.shiftAssigned IS NOT NULL AND UPPER(TRIM(PARSENAME(REPLACE(t1.shiftAssigned, ''_'', ''.''), 3))) <> UPPER(TRIM(g.TenKhuVuc)) THEN N''Làm ở chi nhánh khác với chi nhánh mặc định'' ELSE N'''' END AS [Cảnh Báo Chi Nhánh],
+        CASE WHEN t1.shiftAssigned LIKE ''PHAT_SINH%'' THEN g.TenKhuVuc ELSE PARSENAME(REPLACE(t1.shiftAssigned, ''_'', ''.''), 3) END AS [Chi Nhánh làm việc],
+        CASE WHEN t1.shiftAssigned IS NOT NULL AND t1.shiftAssigned NOT LIKE ''PHAT_SINH%'' AND UPPER(TRIM(PARSENAME(REPLACE(t1.shiftAssigned, ''_'', ''.''), 3))) <> UPPER(TRIM(g.TenKhuVuc)) THEN N''Làm ở chi nhánh khác với chi nhánh mặc định'' ELSE N'''' END AS [Cảnh Báo Chi Nhánh],
         t1.shiftAssigned AS [Ca Làm Việc],
         CASE PARSENAME(REPLACE(t1.shiftAssigned, ''_'', ''.''), 2)
             WHEN ''KH''   THEN N''KHO HÀNG''
@@ -85,14 +85,29 @@ BEGIN
     SET @SQL = @SQL + N'
         CASE WHEN (t1.employeeNum IS NULL AND t2.MaChamCong IS NOT NULL)
                OR (t1.punchStatusFlag IN (''Missed Clock In'', ''Missed Clock Out'', ''Missed Mid-Shift Punch'', ''No Punch'', ''Overlapping Shifts'', ''> 2 Shifts'', ''Excess Punches''))
-               OR (t1.totalShiftsWorked > 2)
+               OR (t1.totalShiftsWorked > 2 AND t1.shiftAssigned NOT LIKE ''PHAT_SINH%'')
                OR (UPPER(TRIM(t1.employeeNum)) NOT LIKE ''PMK%'' AND UPPER(TRIM(t1.employeeNum)) NOT LIKE ''FM%'')
+               OR (ex.HasCandidate = 1)
         THEN 1 ELSE 0 END AS [Exception Review],
 
-        CASE WHEN t1.employeeNum IS NOT NULL THEN 1 ELSE 0 END AS [Trạng Thái Lịch Làm Việc]
+        CASE WHEN t1.employeeNum IS NOT NULL THEN 1 ELSE 0 END AS [Trạng Thái Lịch Làm Việc],
+        COALESCE(ex.CandidateSummary, N'''') AS [Ca Phát Sinh]
     FROM CTE_EmployeeDateGrid g
     LEFT JOIN ' + @TargetTable + N' t1
         ON g.attendanceDate = t1.attendanceDate AND LTRIM(RTRIM(UPPER(g.MaNhanVien))) = LTRIM(RTRIM(UPPER(t1.employeeNum)))
+    LEFT JOIN (
+        SELECT
+            LTRIM(RTRIM(UPPER(employeeNum))) AS empKey,
+            attendanceDate,
+            1 AS HasCandidate,
+            MAX(CASE WHEN isPaired = 1
+                     THEN N''⚠ '' + CONVERT(CHAR(5), clockInDate, 108) + N''-'' + CONVERT(CHAR(5), clockOutDate, 108) + N'' ('' + CAST(candidateMinutes AS NVARCHAR(10)) + N''p)''
+                     ELSE N''Ca Phát Sinh thiếu chấm'' END) AS CandidateSummary
+        FROM dbo.tbl_AttendanceExtraShiftCandidate
+        WHERE runMode = ''' + @RunMode + N'''
+        GROUP BY LTRIM(RTRIM(UPPER(employeeNum))), attendanceDate
+    ) ex
+        ON ex.empKey = LTRIM(RTRIM(UPPER(g.MaNhanVien))) AND ex.attendanceDate = g.attendanceDate
     LEFT JOIN (SELECT DISTINCT MaChamCong, CAST(NgayCham AS DATE) AS NgayCham FROM [dbo].[CheckInOut]) t2
         ON CAST(t2.MaChamCong AS VARCHAR(50)) = CAST(g.MaChamCong AS VARCHAR(50)) AND t2.NgayCham = g.attendanceDate
     ORDER BY g.attendanceDate DESC, g.TenKhuVuc, g.TenPhongBan, g.TenNhanVien, t1.shiftAssigned;

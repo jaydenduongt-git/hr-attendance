@@ -222,6 +222,52 @@ BEGIN
     FROM CTE_SpecialPunchDays s
     OUTER APPLY (SELECT TOP 1 h.TenNgayLe, h.HeSo, h.MaNgayLe FROM dbo.NGAYLE h WHERE CAST(h.Ngay AS DATE) = s.attendanceDate) nl;
 
+    /* 1c. APPROVED AD-HOC CALLBACK SESSIONS (PHAT_SINH) */
+    DECLARE @BaseMaxRowId2 INT = (SELECT ISNULL(MAX(attendanceRowId), 0) FROM dbo.stg_AttendanceBase);
+    INSERT INTO dbo.stg_AttendanceBase
+    SELECT
+        @BaseMaxRowId2 + ROW_NUMBER() OVER (ORDER BY a.attendanceDate, a.employeeNum, a.startDate) AS attendanceRowId,
+        a.employeeNum,
+        COALESCE(NULLIF(LTRIM(RTRIM(a.employeeName)), N''), nv.TenNhanVien) AS employeeName,
+        COALESCE(NULLIF(LTRIM(RTRIM(a.employeeNickName)), N''), nv.TenChamCong) AS employeeNickName,
+        COALESCE(CAST(nv.MaChamCong AS VARCHAR(50)), a.employeeNum) AS deviceEmployeeCode,
+        ISNULL(pb.TenPhongBan, '') AS deptName,
+        nv.ChucVu AS title,
+        kv.TenKhuVuc AS branch,
+        a.attendanceDate,
+        CASE DATEPART(WEEKDAY, a.attendanceDate)
+            WHEN 1 THEN N'Chủ nhật' WHEN 2 THEN N'Thứ hai' WHEN 3 THEN N'Thứ ba'
+            WHEN 4 THEN N'Thứ tư' WHEN 5 THEN N'Thứ năm' WHEN 6 THEN N'Thứ sáu'
+            ELSE N'Thứ bảy' END AS dayOfWeekName,
+        'PHAT_SINH_' + REPLACE(CONVERT(VARCHAR(5), CAST(a.startDate AS TIME), 108), ':', '') AS shiftAssigned,
+        CAST(a.startDate AS TIME) AS shiftStartTime,
+        CAST(a.endDate AS TIME) AS shiftEndTime,
+        1 AS isScheduledShift,
+        0 AS allowCheckOutEarly,
+        a.allowCheckInEarly,
+        a.allowCheckOutLate,
+        0 AS allowMissingTime,
+        nv.NgayVaoLamViec AS employeeHireDate,
+        nv.NghiViecTamThoi AS isTemporarilyInactive,
+        nv.MaCongTy AS companyCode,
+        nl.TenNgayLe AS holidayName,
+        nl.HeSo AS holidayOtMultiplier,
+        CASE WHEN nl.MaNgayLe IS NOT NULL THEN 1 ELSE 0 END AS isPublicHoliday,
+        0 AS isWeekend,
+        1 AS totalShiftsWorked,
+        '1 Shift' AS shiftCountFlag,
+        'AdhocApproved-System' AS timeTrackingSystem,
+        GETDATE() AS extractedDate,
+        a.startDate AS BaseStartDT,
+        a.endDate AS BaseEndDT
+    FROM dbo.tbl_AttendanceExtraShiftApproved a
+    OUTER APPLY (SELECT TOP 1 n.MaChamCong, n.TenNhanVien, n.TenChamCong, n.MaCongTy, n.MaKhuVuc, n.MaPhongBan, n.ChucVu, n.NgayVaoLamViec, n.NghiViecTamThoi FROM dbo.NHANVIEN n WHERE n.MaNhanVien = a.employeeNum OR CAST(n.MaChamCong AS VARCHAR(50)) = a.employeeNum ORDER BY CASE WHEN n.MaNhanVien = a.employeeNum THEN 0 ELSE 1 END) nv
+    OUTER APPLY (SELECT TOP 1 p.TenPhongBan FROM dbo.PHONGBAN p WHERE p.MaPhongBan = nv.MaPhongBan) pb
+    OUTER APPLY (SELECT TOP 1 k.TenKhuVuc FROM dbo.KHUVUC k WHERE k.MaKhuVuc = nv.MaKhuVuc) kv
+    OUTER APPLY (SELECT TOP 1 h.TenNgayLe, h.HeSo, h.MaNgayLe FROM dbo.NGAYLE h WHERE CAST(h.Ngay AS DATE) = a.attendanceDate) nl
+    WHERE ISNULL(a.IsDeleted, 0) = 0
+      AND EXISTS (SELECT 1 FROM #EligibleDates e WHERE e.attendanceDate = a.attendanceDate);
+
     /* 2. STAGE: PROCESSED PUNCHES */
     TRUNCATE TABLE dbo.stg_AttendanceProcessedPunches;
     CREATE TABLE #NeighborDates (
@@ -275,6 +321,23 @@ BEGIN
           AND EXISTS (SELECT 1 FROM #NeighborDates n WHERE n.attendanceDate = CAST(tc.attendanceDate AS DATE))
           AND ca.GioVaoLamViec IS NOT NULL AND ca.GioKetThucLamViec IS NOT NULL;
 
+    INSERT INTO #ShiftEdges (attendanceRowId, employeeNum, attendanceDate, BaseStartDT, BaseEndDT)
+    SELECT NULL, a.employeeNum, a.attendanceDate, a.startDate, a.endDate
+    FROM dbo.tbl_AttendanceExtraShiftApproved a
+    WHERE ISNULL(a.IsDeleted, 0) = 0
+      AND EXISTS (SELECT 1 FROM #NeighborDates n WHERE n.attendanceDate = a.attendanceDate);
+
+    DECLARE @MinPunchDate DATETIME = (SELECT DATEADD(DAY, -1, MIN(CAST(attendanceDate AS DATETIME))) FROM #EligibleDates);
+    DECLARE @MaxPunchDate DATETIME = (SELECT DATEADD(DAY, 2, MAX(CAST(attendanceDate AS DATETIME))) FROM #EligibleDates);
+
+    SELECT CAST(c.MaChamCong AS VARCHAR(50)) AS deviceCode,
+           c.GioCham,
+           LAG(c.GioCham) OVER (PARTITION BY CAST(c.MaChamCong AS VARCHAR(50)) ORDER BY c.GioCham) AS PrevPunchDT,
+           LEAD(c.GioCham) OVER (PARTITION BY CAST(c.MaChamCong AS VARCHAR(50)) ORDER BY c.GioCham) AS NextPunchDT
+    INTO #EmployeePunches
+    FROM dbo.CheckInOut c
+    WHERE c.GioCham >= @MinPunchDate AND c.GioCham < @MaxPunchDate;
+
     WITH CTE_Seq AS (
         SELECT e.attendanceRowId, e.employeeNum, e.attendanceDate, e.BaseStartDT, e.BaseEndDT,
                LEAD(e.BaseStartDT) OVER (PARTITION BY e.employeeNum ORDER BY e.BaseStartDT, e.BaseEndDT, ISNULL(e.attendanceRowId, 0)) AS nStart,
@@ -311,11 +374,21 @@ BEGIN
                    MAX(x.rn) AS TotalPunches
             FROM (
                 SELECT c.GioCham, ROW_NUMBER() OVER (ORDER BY c.GioCham ASC) AS rn
-                FROM dbo.CheckInOut c
-                WHERE CAST(c.MaChamCong AS VARCHAR(50)) = p.deviceEmployeeCode
+                FROM #EmployeePunches c
+                WHERE c.deviceCode = p.deviceEmployeeCode
                   AND (
                       (p.shiftAssigned = 'AUTO_10H' AND c.GioCham >= CAST(p.attendanceDate AS DATETIME) AND c.GioCham < DATEADD(DAY, 1, CAST(p.attendanceDate AS DATETIME)))
-                      OR (p.shiftAssigned <> 'AUTO_10H' AND c.GioCham > p.WindowStart AND c.GioCham <= p.WindowEnd)
+                      OR (
+                          p.shiftAssigned <> 'AUTO_10H'
+                          AND c.GioCham > p.WindowStart AND c.GioCham <= p.WindowEnd
+                          AND NOT (
+                              c.GioCham < p.ShiftStartDT
+                              AND c.PrevPunchDT IS NOT NULL AND c.PrevPunchDT <= p.WindowStart
+                              AND c.NextPunchDT IS NOT NULL AND c.NextPunchDT <= p.WindowEnd
+                              AND DATEDIFF(SECOND, c.PrevPunchDT, c.GioCham) < DATEDIFF(SECOND, c.GioCham, c.NextPunchDT)
+                              AND ABS(DATEDIFF(SECOND, c.NextPunchDT, p.ShiftStartDT)) < ABS(DATEDIFF(SECOND, c.GioCham, p.ShiftStartDT))
+                          )
+                      )
                   )
             ) x
         ) p4
@@ -369,15 +442,88 @@ BEGIN
            CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN NULL ELSE f.c3 END,
            CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END,
            CASE WHEN f.shiftEndTime IS NOT NULL AND CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END > f.shiftEndTime AND ISNULL(f.allowCheckOutLate, 0) <> 1 THEN f.shiftEndTime ELSE CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END END,
-           CASE WHEN f.totalShiftsWorked > 2 THEN '> 2 Shifts'
+           CASE WHEN f.totalShiftsWorked > 2 AND f.shiftAssigned NOT LIKE 'PHAT_SINH%' THEN '> 2 Shifts'
                 WHEN f.NextShiftStartDT < f.ShiftEndDT OR f.PrevShiftEndDT > f.ShiftStartDT THEN 'Overlapping Shifts'
-                WHEN f.shiftAssigned <> 'AUTO_10H' AND f.expectedPunches IS NOT NULL AND f.cTotal > f.expectedPunches THEN 'Excess Punches'
+                WHEN f.shiftAssigned <> 'AUTO_10H' AND f.shiftAssigned NOT LIKE 'PHAT_SINH%' AND f.expectedPunches IS NOT NULL AND f.cTotal > f.expectedPunches THEN 'Excess Punches'
                 WHEN f.cTotal >= 4 THEN '4 Punches'
                 WHEN f.cTotal = 3 THEN CASE WHEN ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT)) THEN 'Missed Mid-Shift Punch' ELSE 'Missed Final Clock Out' END
                 WHEN f.cTotal = 2 THEN 'Paired Punches'
                 WHEN f.cTotal = 1 THEN CASE WHEN ABS(DATEDIFF(SECOND, f.c1_dt, f.ShiftStartDT)) <= ABS(DATEDIFF(SECOND, f.c1_dt, f.ShiftEndDT)) THEN 'Missed Clock Out' ELSE 'Missed Clock In' END
                 ELSE 'No Punch' END
     FROM CTE_FinalPunches f;
+
+    /* 2b. DETECT UNALLOCATED EXTRA SHIFT CANDIDATES (CA PHAT SINH >= 30 MIN) */
+    DELETE c
+    FROM dbo.tbl_AttendanceExtraShiftCandidate c
+    INNER JOIN #EligibleDates e ON e.attendanceDate = c.attendanceDate
+    WHERE c.runMode = @RunMode;
+
+    ;WITH CTE_EmpDay AS (
+        SELECT DISTINCT employeeNum, deviceEmployeeCode, attendanceDate
+        FROM dbo.stg_AttendanceBase
+        WHERE shiftAssigned <> 'AUTO_10H'
+    ),
+    CTE_ClaimedPunches AS (
+        SELECT DISTINCT p.deviceEmployeeCode, p.attendanceDate, t.punchTime
+        FROM dbo.stg_AttendanceProcessedPunches p
+        CROSS APPLY (VALUES (p.clock1), (p.clock2), (p.clock3), (p.clock4)) t(punchTime)
+        WHERE t.punchTime IS NOT NULL
+    ),
+    CTE_Leftover AS (
+        SELECT ed.employeeNum,
+               ed.attendanceDate,
+               ep.GioCham,
+               ROW_NUMBER() OVER (PARTITION BY ed.employeeNum, ed.attendanceDate ORDER BY ep.GioCham) AS rn
+        FROM CTE_EmpDay ed
+        INNER JOIN #EmployeePunches ep
+            ON ep.deviceCode = ed.deviceEmployeeCode
+           AND CAST(ep.GioCham AS DATE) = ed.attendanceDate
+        WHERE NOT EXISTS (
+            SELECT 1 FROM CTE_ClaimedPunches cp
+            WHERE cp.deviceEmployeeCode = ed.deviceEmployeeCode
+              AND cp.attendanceDate = ed.attendanceDate
+              AND ABS(DATEDIFF(SECOND, cp.punchTime, CAST(ep.GioCham AS TIME))) <= 2
+        )
+          AND NOT EXISTS (
+            SELECT 1 FROM dbo.stg_AttendanceProcessedPunches p
+            WHERE p.deviceEmployeeCode = ed.deviceEmployeeCode
+              AND p.attendanceDate = ed.attendanceDate
+              AND p.clock1 IS NOT NULL
+              AND COALESCE(p.clock4, p.clock2) IS NOT NULL
+              AND COALESCE(p.clock4, p.clock2) >= p.clock1
+              AND CAST(ep.GioCham AS TIME) >= p.clock1
+              AND CAST(ep.GioCham AS TIME) <= COALESCE(p.clock4, p.clock2)
+        )
+    ),
+    CTE_Paired AS (
+        SELECT l1.employeeNum,
+               l1.attendanceDate,
+               (l1.rn + 1) / 2 AS seq,
+               l1.GioCham AS clockInDate,
+               l2.GioCham AS clockOutDate,
+               CASE WHEN l2.GioCham IS NOT NULL THEN DATEDIFF(MINUTE, l1.GioCham, l2.GioCham) ELSE 0 END AS mins,
+               CASE WHEN l2.GioCham IS NOT NULL THEN DATEDIFF(SECOND, l1.GioCham, l2.GioCham) ELSE 0 END AS secs
+        FROM CTE_Leftover l1
+        LEFT JOIN CTE_Leftover l2
+            ON l2.employeeNum = l1.employeeNum
+           AND l2.attendanceDate = l1.attendanceDate
+           AND l2.rn = l1.rn + 1
+        WHERE l1.rn % 2 = 1
+    )
+    INSERT INTO dbo.tbl_AttendanceExtraShiftCandidate (
+        employeeNum, attendanceDate, seq, clockInDate, clockOutDate, candidateMinutes, isPaired, candidateStatus, runMode
+    )
+    SELECT p.employeeNum,
+           p.attendanceDate,
+           p.seq,
+           p.clockInDate,
+           p.clockOutDate,
+           p.mins,
+           CASE WHEN p.clockOutDate IS NOT NULL AND p.secs >= 1800 THEN 1 ELSE 0 END,
+           CASE WHEN p.clockOutDate IS NULL THEN 'INCOMPLETE' ELSE 'ELIGIBLE' END,
+           @RunMode
+    FROM CTE_Paired p
+    WHERE p.clockOutDate IS NULL OR p.secs >= 1800;
 
     /* 3. STAGE: TIME CALCS */
     TRUNCATE TABLE dbo.stg_AttendanceTimeCalcs;
@@ -576,6 +722,7 @@ BEGIN
             RowDayMinutesRaw, RowDayMinutesAdj, RowNightMinutesRaw, RowNightMinutesAdj, totalManDay, punchStatusFlag
         FROM #FinalPayrollRows;
 
+    DROP TABLE #EmployeePunches;
     DROP TABLE #ShiftEdges;
     DROP TABLE #NeighborDates;
     DROP TABLE #FinalPayrollRows;

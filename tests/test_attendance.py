@@ -616,6 +616,33 @@ class ShiftPunchRulesTests(unittest.TestCase):
         self.assertIn("CREATE TABLE #ShiftEdges", sql_text)
         self.assertIn("DATEDIFF(MINUTE, b.BaseEndDT, s.nStart) <= 600", sql_text)
         self.assertIn("DATEDIFF(MINUTE, s.pEnd, b.BaseStartDT) <= 600", sql_text)
+        # Pre-shift detached-session guard & ad-hoc Ca Phát Sinh pipeline
+        self.assertIn("INTO #EmployeePunches", sql_text)
+        self.assertIn("c.PrevPunchDT <= p.WindowStart", sql_text)
+        self.assertIn("tbl_AttendanceExtraShiftCandidate", sql_text)
+        self.assertIn("tbl_AttendanceExtraShiftApproved", sql_text)
+
+    def test_parse_extra_rows_approves_multiple_and_isolates_errors(self) -> None:
+        from src.ingestReviewedToMssql import parse_extra_rows, parse_rows
+
+        rows = [
+            (2, {"Mã Nhân Viên": "PMK00087", "Tên Nhân Viên": "Tuan", "Tên Thường gọi": "", "Ngày Làm Việc": "2026-12-04", "Ca Làm Việc": "CN1_KH_CA1", "Cho Phép Vào Sớm": "0", "Cho Phép Về Trễ": "0", "Người Cập Nhật": "HR", "Người Duyệt": "Mgr", "Ghi Chú": ""}),
+            (3, {"Mã Nhân Viên": "PMK00087", "Tên Nhân Viên": "Tuan", "Tên Thường gọi": "", "Ngày Làm Việc": "2026-12-04", "Ca Làm Việc": "PHAT_SINH_2000", "Giờ Bắt Đầu Vào": "20:00:03", "Giờ Kết Thúc Ca": "22:00:58", "Cho Phép Vào Sớm": "1", "Cho Phép Về Trễ": "1", "Người Cập Nhật": "HR", "Người Duyệt": "Mgr", "Ghi Chú": "OT", "Ca Phát Sinh": "1"}),
+            (4, {"Mã Nhân Viên": "PMK00087", "Tên Nhân Viên": "Tuan", "Tên Thường gọi": "", "Ngày Làm Việc": "2026-12-04", "Ca Làm Việc": "PHAT_SINH_2300", "Giờ Bắt Đầu Vào": "23:00:00", "Giờ Kết Thúc Ca": "01:00:00", "Cho Phép Vào Sớm": "1", "Cho Phép Về Trễ": "1", "Người Cập Nhật": "HR", "Người Duyệt": "Mgr", "Ghi Chú": "OT2", "Ca Phát Sinh": "1"}),
+            (5, {"Mã Nhân Viên": "PMK00087", "Tên Nhân Viên": "Tuan", "Tên Thường gọi": "", "Ngày Làm Việc": "2026-12-04", "Ca Làm Việc": "PHAT_SINH_1800", "Giờ Bắt Đầu Vào": "18:00:00", "Giờ Kết Thúc Ca": "19:00:00", "Cho Phép Vào Sớm": "1", "Cho Phép Về Trễ": "1", "Người Cập Nhật": "HR", "Người Duyệt": "Mgr", "Ghi Chú": "", "Ca Phát Sinh": ""}),
+            (6, {"Mã Nhân Viên": "PMK00087", "Tên Nhân Viên": "Tuan", "Tên Thường gọi": "", "Ngày Làm Việc": "2026-12-04", "Ca Làm Việc": "PHAT_SINH_1900", "Giờ Bắt Đầu Vào": "bad", "Giờ Kết Thúc Ca": "19:30:00", "Cho Phép Vào Sớm": "1", "Cho Phép Về Trễ": "1", "Người Cập Nhật": "HR", "Người Duyệt": "Mgr", "Ghi Chú": "", "Ca Phát Sinh": "1"}),
+            (7, {"Mã Nhân Viên": "PMK00087", "Tên Nhân Viên": "Tuan", "Tên Thường gọi": "", "Ngày Làm Việc": "2026-12-04", "Ca Làm Việc": "PHAT_SINH_1915", "Giờ Bắt Đầu Vào": "19:15:00", "Giờ Kết Thúc Ca": "19:30:00", "Cho Phép Vào Sớm": "1", "Cho Phép Về Trễ": "1", "Người Cập Nhật": "HR", "Người Duyệt": "Mgr", "Ghi Chú": "", "Ca Phát Sinh": "1"}),
+            (8, {"Mã Nhân Viên": "PMK00087", "Tên Nhân Viên": "Tuan", "Tên Thường gọi": "", "Ngày Làm Việc": "2026-12-04", "Ca Làm Việc": "PHAT_SINH_1940", "Giờ Bắt Đầu Vào": "19:40:00", "Giờ Kết Thúc Ca": "19:40:00", "Cho Phép Vào Sớm": "1", "Cho Phép Về Trễ": "1", "Người Cập Nhật": "HR", "Người Duyệt": "Mgr", "Ghi Chú": "", "Ca Phát Sinh": "1"}),
+        ]
+        sched_df, sched_probs, _ = parse_rows(rows, {"CN1_KH_CA1"}, window_all=True)
+        self.assertEqual(len(sched_df), 1)
+        self.assertEqual(sched_probs, [])
+
+        extra_df, extra_probs = parse_extra_rows(rows, window_all=True)
+        self.assertEqual(len(extra_df), 3)
+        self.assertEqual(int(extra_df.iloc[2]["isDeleted"]), 1)
+        self.assertEqual(len(extra_probs), 3)
+        self.assertEqual(extra_df.iloc[1]["endDate"].day, 5)
 
 
 if __name__ == "__main__":

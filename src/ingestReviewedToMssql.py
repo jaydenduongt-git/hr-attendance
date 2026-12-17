@@ -60,8 +60,11 @@ SHEET_TO_FIELD = {
     "Người Cập Nhật": "ReviewedBy",
     "Người Duyệt": "approvedBy",
     "Ghi Chú": "notes",
+    "Giờ Bắt Đầu Vào": "shiftStartTime",
+    "Giờ Kết Thúc Ca": "shiftEndTime",
+    "Ca Phát Sinh": "extraShiftFlag",
 }
-OPTIONAL_HEADERS = ("Người Duyệt", "Ghi Chú")
+OPTIONAL_HEADERS = ("Người Duyệt", "Ghi Chú", "Giờ Bắt Đầu Vào", "Giờ Kết Thúc Ca", "Ca Phát Sinh")
 DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%Y-%m-%d %H:%M:%S", "%b %d %Y %I:%M%p", "%b %d %Y")
 TRUE_WORDS = {"1", "TRUE", "YES", "Y", "X", "CÓ"}
 FALSE_WORDS = {"", "0", "FALSE", "NO", "N", "KHÔNG"}
@@ -246,6 +249,10 @@ def parse_rows(rows: list, valid_shifts: set[str], window_all: bool):
             stats["too_old"] += 1
             continue
 
+        if shift.startswith("PHAT_SINH"):
+            # Handled separately in parse_extra_rows so regular shifts are never held back by PHAT_SINH errors.
+            continue
+
         early = to_bit(row["Cho Phép Vào Sớm"])
         late = to_bit(row["Cho Phép Về Trễ"])
         reasons = []
@@ -302,6 +309,88 @@ def parse_rows(rows: list, valid_shifts: set[str], window_all: bool):
     problems.sort(key=lambda item: item["row"])
     records = [{k: v for k, v in item.items() if k != "_row"} for item in good.values()]
     return pd.DataFrame(records, columns=list(STAGE_TYPES)), problems, stats
+
+
+def _parse_hhmm(value: object) -> tuple[int, int, int] | None:
+    text_val = clean_sheet_val(value)
+    if not text_val:
+        return None
+    parts = text_val.split(":")
+    if len(parts) not in (2, 3):
+        return None
+    try:
+        h, m = int(parts[0]), int(parts[1])
+        s = int(parts[2]) if len(parts) == 3 else 0
+    except ValueError:
+        return None
+    if not (0 <= h <= 23 and 0 <= m <= 59 and 0 <= s <= 59):
+        return None
+    return (h, m, s)
+
+
+def parse_extra_rows(rows: list, window_all: bool) -> tuple[pd.DataFrame, list[dict]]:
+    """Parse HR-approved PHAT_SINH rows where Ca Phát Sinh = 1 without blocking scheduled shifts."""
+    from datetime import datetime as _dt
+    from datetime import time as _time
+
+    cutoff = None if (window_all or SYNC_DAYS == 0) else date.today() - timedelta(days=SYNC_DAYS)
+    approved: dict[tuple[str, date, _dt], dict] = {}
+    problems: list[dict] = []
+
+    for row_number, row in rows:
+        reviewer = clean_sheet_val(row["Người Cập Nhật"])
+        if reviewer.upper() in NOT_REVIEWED:
+            continue
+        shift = remove_accents(clean_sheet_val(row["Ca Làm Việc"]).upper())
+        if not shift.startswith("PHAT_SINH"):
+            continue
+        employee = clean_sheet_val(row["Mã Nhân Viên"]).upper()
+        day = parse_date(row["Ngày Làm Việc"])
+        if day is not None and cutoff is not None and day < cutoff:
+            continue
+
+        flag = to_bit(row.get("Ca Phát Sinh", ""))
+        if flag is None:
+            problems.append({"row": row_number, "emp": employee, "day": str(day or ""), "shift": shift, "why": "Cột 'Ca Phát Sinh' phải là 1 (duyệt) hoặc 0/trống"})
+            continue
+
+        t_in = _parse_hhmm(row.get("Giờ Bắt Đầu Vào", ""))
+        t_out = _parse_hhmm(row.get("Giờ Kết Thúc Ca", ""))
+        if not employee or day is None or t_in is None or t_out is None:
+            if flag == 0:
+                continue
+            problems.append({"row": row_number, "emp": employee, "day": str(day or ""), "shift": shift, "why": "Ca Phát Sinh thiếu Mã NV, Ngày hoặc Giờ Bắt Đầu/Kết Thúc"})
+            continue
+
+        start_dt = _dt.combine(day, _time(*t_in))
+        end_dt = _dt.combine(day, _time(*t_out))
+        if t_in == t_out:
+            if flag == 0:
+                continue
+            problems.append({"row": row_number, "emp": employee, "day": str(day), "shift": shift, "why": "Ca Phát Sinh có giờ bắt đầu trùng giờ kết thúc"})
+            continue
+        if end_dt < start_dt:
+            end_dt = end_dt + timedelta(days=1)
+        if flag == 1 and (end_dt - start_dt).total_seconds() < 1800:
+            problems.append({"row": row_number, "emp": employee, "day": str(day), "shift": shift, "why": "Ca Phát Sinh phải từ 30 phút trở lên"})
+            continue
+
+        key = (employee, day, start_dt)
+        approved[key] = {
+            "employeeNum": employee,
+            "employeeName": clean_sheet_val(row["Tên Nhân Viên"]),
+            "employeeNickName": clean_sheet_val(row["Tên Thường gọi"]),
+            "attendanceDate": day,
+            "startDate": start_dt,
+            "endDate": end_dt,
+            "approvedBy": clean_sheet_val(row["Người Duyệt"]) or None,
+            "reviewedBy": reviewer,
+            "notes": clean_sheet_val(row["Ghi Chú"]) or None,
+            "isDeleted": 0 if flag == 1 else 1,
+        }
+
+    cols = ["employeeNum", "employeeName", "employeeNickName", "attendanceDate", "startDate", "endDate", "approvedBy", "reviewedBy", "notes", "isDeleted"]
+    return pd.DataFrame(list(approved.values()), columns=cols), problems
 
 
 def load_valid_shifts(engine) -> set[str]:
@@ -404,27 +493,59 @@ def build_sql(stage: str, allow_soft_delete: bool) -> str:
     """  # noqa: S608
 
 
-def sync_sql(engine, df: pd.DataFrame, *, dry_run: bool, force: bool, allow_soft_delete: bool, start_date_str: str, end_date_str: str) -> dict[str, int]:
-    if df.empty:
+def sync_extra_sql(engine, extra_df: pd.DataFrame, *, dry_run: bool) -> int:
+    if extra_df.empty or dry_run:
+        return 0
+    upsert_sql = text("""
+        MERGE dbo.tbl_AttendanceExtraShiftApproved AS t
+        USING (
+            SELECT :employeeNum AS employeeNum, :employeeName AS employeeName, :employeeNickName AS employeeNickName,
+                   CAST(:attendanceDate AS DATE) AS attendanceDate, CAST(:startDate AS DATETIME) AS startDate,
+                   CAST(:endDate AS DATETIME) AS endDate, :approvedBy AS approvedBy, :reviewedBy AS reviewedBy,
+                   :notes AS notes, CAST(:isDeleted AS BIT) AS isDeleted
+        ) AS s
+        ON LTRIM(RTRIM(UPPER(t.employeeNum))) = LTRIM(RTRIM(UPPER(s.employeeNum)))
+           AND t.attendanceDate = s.attendanceDate
+           AND t.startDate = s.startDate
+        WHEN MATCHED THEN
+            UPDATE SET t.endDate = s.endDate, t.approvedBy = s.approvedBy, t.reviewedBy = s.reviewedBy,
+                       t.notes = s.notes, t.IsDeleted = s.isDeleted, t.updatedDate = GETDATE()
+        WHEN NOT MATCHED AND s.isDeleted = 0 THEN
+            INSERT (employeeNum, employeeName, employeeNickName, attendanceDate, startDate, endDate, approvedBy, reviewedBy, notes, IsDeleted)
+            VALUES (s.employeeNum, s.employeeName, s.employeeNickName, s.attendanceDate, s.startDate, s.endDate, s.approvedBy, s.reviewedBy, s.notes, 0);
+    """)
+    with engine.begin() as conn:
+        for row in extra_df.to_dict(orient="records"):
+            conn.execute(upsert_sql, row)
+    return len(extra_df)
+
+
+def sync_sql(engine, df: pd.DataFrame, *, dry_run: bool, force: bool, allow_soft_delete: bool, start_date_str: str, end_date_str: str, extra_df: pd.DataFrame | None = None) -> dict[str, int]:
+    if df.empty and (extra_df is None or extra_df.empty):
         return {"deleted": 0, "updated": 0, "inserted": 0}
 
-    stage = f"stg_attendanceSchedDailyApproved_{uuid.uuid4().hex[:12]}"
-    with engine.connect() as conn:
-        tx = conn.begin()
-        try:
-            df.to_sql(stage, conn, schema="dbo", if_exists="fail", index=False, dtype=STAGE_TYPES)
-            result = conn.execute(text(build_sql(stage, allow_soft_delete))).mappings().one()
-            deleted, updated, inserted = int(result["deleted"]), int(result["updated"]), int(result["inserted"])
-            if deleted > MAX_SOFT_DELETE and not force:
-                raise RuntimeError(f"{deleted} shifts would be soft-deleted (limit {MAX_SOFT_DELETE}); rolled back.")
-            if dry_run:
-                tx.rollback()
-            else:
-                tx.commit()
-        except BaseException:
-            if tx.is_active:
-                tx.rollback()
-            raise
+    deleted = updated = inserted = 0
+    if not df.empty:
+        stage = f"stg_attendanceSchedDailyApproved_{uuid.uuid4().hex[:12]}"
+        with engine.connect() as conn:
+            tx = conn.begin()
+            try:
+                df.to_sql(stage, conn, schema="dbo", if_exists="fail", index=False, dtype=STAGE_TYPES)
+                result = conn.execute(text(build_sql(stage, allow_soft_delete))).mappings().one()
+                deleted, updated, inserted = int(result["deleted"]), int(result["updated"]), int(result["inserted"])
+                if deleted > MAX_SOFT_DELETE and not force:
+                    raise RuntimeError(f"{deleted} shifts would be soft-deleted (limit {MAX_SOFT_DELETE}); rolled back.")
+                if dry_run:
+                    tx.rollback()
+                else:
+                    tx.commit()
+            except BaseException:
+                if tx.is_active:
+                    tx.rollback()
+                raise
+
+    if extra_df is not None and not extra_df.empty:
+        sync_extra_sql(engine, extra_df, dry_run=dry_run)
 
     if not dry_run:
         try:
@@ -456,14 +577,16 @@ def run(args, run_id: int | None, start_date_str: str, end_date_str: str) -> int
     try:
         valid_shifts = load_valid_shifts(engine)
         df, problems, stats = parse_rows(rows, valid_shifts, getattr(args, "all", False))
-        log.info("Tab %r: source=%d | waiting=%d | invalid=%d | eligible=%d", REVIEWED_TAB, stats["rows"], stats["not_reviewed"], stats["invalid_rows"], len(df))
+        extra_df, extra_problems = parse_extra_rows(rows, getattr(args, "all", False))
+        problems.extend(extra_problems)
+        log.info("Tab %r: source=%d | waiting=%d | invalid=%d | eligible=%d | extra=%d", REVIEWED_TAB, stats["rows"], stats["not_reviewed"], stats["invalid_rows"], len(df), len(extra_df))
 
         error_tab_ok = True if args.dry_run else write_error_tab(sheet, problems)
-        if df.empty:
+        if df.empty and extra_df.empty:
             runlog.finish(totals, "Validation errors, no valid rows synced" if (problems or not error_tab_ok) else None)
             return 2 if (problems or not error_tab_ok) else 0
 
-        counts = sync_sql(engine, df, dry_run=args.dry_run, force=args.force, allow_soft_delete=args.allow_soft_delete, start_date_str=start_date_str, end_date_str=end_date_str)
+        counts = sync_sql(engine, df, dry_run=args.dry_run, force=args.force, allow_soft_delete=args.allow_soft_delete, start_date_str=start_date_str, end_date_str=end_date_str, extra_df=extra_df)
         totals.update(counts)
         if problems or not error_tab_ok:
             runlog.finish(totals, "Completed with validation errors")

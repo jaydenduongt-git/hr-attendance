@@ -4,7 +4,7 @@ Attendance schedule extraction (Gemini OCR), daily Google Sheets review sync, an
 
 ## Structure
 
-- `sql/ddl/` — Idempotent SQL Server table definitions (`001_weekly_pic_extract.sql` .. `006_payroll_period_control.sql`)
+- `sql/ddl/` — Idempotent SQL Server table definitions (`001_weekly_pic_extract.sql` .. `007_adhoc_sessions.sql`)
 - `sql/procedures/` — `usp_RefreshAttendancePayroll.sql`, `usp_GetAttendanceReport.sql`, and `usp_PayrollPeriodLifecycle.sql`
 - `sql/reports/` — `final_attendance_payroll.sql`
 - `src/common.py` — Shared text normalization, `RunLog` (PostgreSQL `masterRun`), and SQL Server engine helpers

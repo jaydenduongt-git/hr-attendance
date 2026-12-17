@@ -97,6 +97,11 @@ dbo.tbl_ShiftPunchRules                                                       |
    - 4-punch shifts sum `(clock1→clock2) + (clock3→clock4)`, automatically excluding the mid-shift lunch break (`~1h`).
    - `No Punch`, `Missed Clock In`, `Missed Clock Out`, `Missed Final Clock Out`, `> 2 Shifts`, and `Overlapping Shifts` (same-day or cross-day) set `isValid = 0` (`0` minutes) until resolved by HR. *(Consecutive shifts without a mid-day handover punch like `PMK00146` on `12-02` & `12-04` will fail with `Missed Clock Out`/`In` unless a handover punch exists or HR approves a single combined shift.)*
 
+5. **Ad-Hoc Callback Sessions (`Ca Phát Sinh`, `007_adhoc_sessions.sql`):**
+   - Unallocated punch pairs (`>= 30` min) outside scheduled shift windows are recorded in `dbo.tbl_AttendanceExtraShiftCandidate`, surfaced in `Prelim Review` (`[Ca Phát Sinh]`, `Exception Review = 1`), and queued to `Sheet1` as `PHAT_SINH_HHMM`.
+   - HR approves by setting **`Ca Phát Sinh = 1`** in `Reviewed` (blank/`0` = unpaid or revokes previous approval), paying exact worked minutes under the `480m/day` rule while isolating cross-day boundaries.
+   - Independently, the **pre-shift detached-session guard** (`#EmployeePunches`) prevents stray `D-1` unscheduled punches (e.g., `PMK00087` `20:00:03 → 22:00:58` on `12-04`) from leaking into `D`'s `03:00` shift even before HR approves `Ca Phát Sinh`.
+
 ### B. Special Attendance & Overtime Rules (`usp_RefreshAttendancePayroll.sql`)
 1. **Flat 10-Hour Employees (`PMK00018`, `PMK00062`):**
    - On any day they have a punch in `dbo.CheckInOut` (inside the shift window on scheduled days, or any punch on unscheduled `AUTO_10H` days `[00:00, 24:00)`), they receive **600 minutes** (480 regular day + 120 OT, `1.00` Công, `nightMinutesAdj = 0`).

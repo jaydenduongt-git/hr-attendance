@@ -973,7 +973,7 @@ def _build_tong_cong_sheet(
     dept_fill = PatternFill("solid", fgColor="D1E7DD")
     curr_row = 9
     dept_header_rows: list[int] = []
-    hour_num_fmt = '#,##0.00;(#,##0.00);"-"'
+    hour_num_fmt = '#,##0.0;(#,##0.0);"-"'
 
     if not month_df.empty:
         work = month_df.copy()

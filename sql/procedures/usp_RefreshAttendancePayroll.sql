@@ -408,7 +408,7 @@ BEGIN
                    OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS HasAnyPunch,
                MAX(CASE WHEN d.shiftAssigned LIKE '%TX%' THEN 1 ELSE 0 END)
                    OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS HasTxShift,
-               0 AS IsFixed10hEmp,
+               CASE WHEN d.employeeNum IN ('PMK00018', 'PMK00062') THEN 1 ELSE 0 END AS IsFixed10hEmp,
                ROW_NUMBER() OVER (
                    PARTITION BY d.employeeNum, d.attendanceDate
                    ORDER BY d.RowTotalWorkingTimeAdj DESC, d.clock1Adj ASC, d.attendanceRowId ASC

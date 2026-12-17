@@ -612,6 +612,10 @@ class ShiftPunchRulesTests(unittest.TestCase):
         self.assertIn("DATEDIFF(SECOND, o.clock1Adj, COALESCE(o.clock4Adj, o.clock2Adj)) + 86400 <= 57600", sql_text)
         # Fixed 10h override for PMK00018/PMK00062 restored
         self.assertIn("CASE WHEN d.employeeNum IN ('PMK00018', 'PMK00062') THEN 1 ELSE 0 END AS IsFixed10hEmp", sql_text)
+        # Cross-day shift sequencing via #ShiftEdges with nullable attendanceRowId and 600-min neighbor cap
+        self.assertIn("CREATE TABLE #ShiftEdges", sql_text)
+        self.assertIn("DATEDIFF(MINUTE, b.BaseEndDT, s.nStart) <= 600", sql_text)
+        self.assertIn("DATEDIFF(MINUTE, s.pEnd, b.BaseStartDT) <= 600", sql_text)
 
 
 if __name__ == "__main__":

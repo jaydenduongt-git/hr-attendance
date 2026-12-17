@@ -217,8 +217,8 @@ BEGIN
         CASE WHEN nl.MaNgayLe IS NOT NULL THEN 1 ELSE 0 END AS isPublicHoliday,
         0 AS isWeekend, 1 AS totalShiftsWorked, '1 Shift' AS shiftCountFlag,
         'CheckInOut-Auto10H' AS timeTrackingSystem, GETDATE() AS extractedDate,
-        DATEADD(HOUR, 4, CAST(s.attendanceDate AS DATETIME)) AS BaseStartDT,
-        DATEADD(HOUR, 20, CAST(s.attendanceDate AS DATETIME)) AS BaseEndDT
+        DATEADD(HOUR, 5, CAST(s.attendanceDate AS DATETIME)) AS BaseStartDT,
+        DATEADD(HOUR, 19, CAST(s.attendanceDate AS DATETIME)) AS BaseEndDT
     FROM CTE_SpecialPunchDays s
     OUTER APPLY (SELECT TOP 1 h.TenNgayLe, h.HeSo, h.MaNgayLe FROM dbo.NGAYLE h WHERE CAST(h.Ngay AS DATE) = s.attendanceDate) nl;
 
@@ -253,25 +253,38 @@ BEGIN
                 SELECT c.GioCham, ROW_NUMBER() OVER (ORDER BY c.GioCham ASC) AS rn
                 FROM dbo.CheckInOut c
                 WHERE CAST(c.MaChamCong AS VARCHAR(50)) = p.deviceEmployeeCode
-                  AND c.GioCham > p.WindowStart AND c.GioCham <= p.WindowEnd
+                  AND (
+                      (p.shiftAssigned = 'AUTO_10H' AND c.GioCham >= CAST(p.attendanceDate AS DATETIME) AND c.GioCham < DATEADD(DAY, 1, CAST(p.attendanceDate AS DATETIME)))
+                      OR (p.shiftAssigned <> 'AUTO_10H' AND c.GioCham > p.WindowStart AND c.GioCham <= p.WindowEnd)
+                  )
             ) x
         ) p4
     ),
     CTE_Culled AS (
         SELECT p.*,
-               CASE WHEN p.TotalPunches = 3 AND p.NextShiftStartDT IS NOT NULL AND p.clock3_dt >= DATEADD(MINUTE, -90, p.ShiftEndDT) THEN 1 ELSE 0 END AS HasNext,
-               CASE WHEN p.TotalPunches = 3 AND p.PrevShiftEndDT IS NOT NULL AND p.clock1_dt <= DATEADD(MINUTE, 90, p.ShiftStartDT) THEN 1 ELSE 0 END AS HasPrev
+               CASE WHEN p.TotalPunches = 3 AND p.NextShiftStartDT IS NOT NULL
+                         AND (
+                             (p.clock3_dt > p.ShiftEndDT AND DATEDIFF(SECOND, p.ShiftEndDT, p.clock3_dt) > DATEDIFF(SECOND, p.clock3_dt, p.NextShiftStartDT))
+                             OR (p.NextShiftStartDT = p.ShiftEndDT AND p.clock3_dt >= DATEADD(MINUTE, -90, p.ShiftEndDT))
+                         )
+                    THEN 1 ELSE 0 END AS HasNext,
+               CASE WHEN p.TotalPunches = 3 AND p.PrevShiftEndDT IS NOT NULL
+                         AND (
+                             (p.clock1_dt < p.ShiftStartDT AND DATEDIFF(SECOND, p.PrevShiftEndDT, p.clock1_dt) < DATEDIFF(SECOND, p.clock1_dt, p.ShiftStartDT))
+                             OR (p.PrevShiftEndDT = p.ShiftStartDT AND p.clock1_dt <= DATEADD(MINUTE, 90, p.ShiftStartDT))
+                         )
+                    THEN 1 ELSE 0 END AS HasPrev
         FROM CTE_RawPunches p
     ),
     CTE_FinalPunches AS (
         SELECT c.*,
                spr.expectedPunches,
                CASE WHEN c.HasNext = 1 THEN c.clock1_raw WHEN c.HasPrev = 1 THEN c.clock2_raw ELSE c.clock1_raw END AS c1,
-               CASE WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND (CASE WHEN c.HasNext = 1 OR c.HasPrev = 1 THEN 2 ELSE c.TotalPunches END) > 2 THEN c.last_raw
+               CASE WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2 THEN c.last_raw
                     WHEN c.HasNext = 1 THEN c.clock2_raw WHEN c.HasPrev = 1 THEN c.clock3_raw ELSE c.clock2_raw END AS c2,
-               CASE WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND (CASE WHEN c.HasNext = 1 OR c.HasPrev = 1 THEN 2 ELSE c.TotalPunches END) > 2 THEN NULL
+               CASE WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2 THEN NULL
                     WHEN c.HasNext = 1 THEN NULL WHEN c.HasPrev = 1 THEN c.clock4_raw ELSE c.clock3_raw END AS c3,
-               CASE WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND (CASE WHEN c.HasNext = 1 OR c.HasPrev = 1 THEN 2 ELSE c.TotalPunches END) > 2 THEN NULL
+               CASE WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2 THEN NULL
                     WHEN c.HasNext = 1 THEN NULL WHEN c.HasPrev = 1 THEN NULL ELSE c.clock4_raw END AS c4,
                CASE WHEN c.HasNext = 1 OR c.HasPrev = 1 THEN 2 ELSE c.TotalPunches END AS cTotal,
                CASE WHEN c.HasPrev = 1 THEN c.clock2_dt ELSE c.clock1_dt END AS c1_dt,
@@ -314,18 +327,18 @@ BEGIN
                DATEADD(HOUR, 22, CAST(p.attendanceDate AS DATETIME)) AS d1_end,
                DATEADD(HOUR, 30, CAST(p.attendanceDate AS DATETIME)) AS d2_start,
                DATEADD(HOUR, 46, CAST(p.attendanceDate AS DATETIME)) AS d2_end,
-               CASE WHEN p.clock1Adj IS NOT NULL AND p.clock2Adj IS NOT NULL THEN CASE WHEN p.clock2Adj < p.clock1Adj THEN DATEDIFF(SECOND, p.clock1Adj, p.clock2Adj) + 86400 ELSE DATEDIFF(SECOND, p.clock1Adj, p.clock2Adj) END ELSE 0 END AS p1_a,
-               CASE WHEN p.clock3Adj IS NOT NULL AND p.clock4Adj IS NOT NULL THEN CASE WHEN p.clock4Adj < p.clock3Adj THEN DATEDIFF(SECOND, p.clock3Adj, p.clock4Adj) + 86400 ELSE DATEDIFF(SECOND, p.clock3Adj, p.clock4Adj) END ELSE 0 END AS p2_a,
-               CASE WHEN p.clock1 IS NOT NULL AND p.clock2 IS NOT NULL THEN CASE WHEN p.clock2 < p.clock1 THEN DATEDIFF(SECOND, p.clock1, p.clock2) + 86400 ELSE DATEDIFF(SECOND, p.clock1, p.clock2) END ELSE 0 END AS p1_r,
-               CASE WHEN p.clock3 IS NOT NULL AND p.clock4 IS NOT NULL THEN CASE WHEN p.clock4 < p.clock3 THEN DATEDIFF(SECOND, p.clock3, p.clock4) + 86400 ELSE DATEDIFF(SECOND, p.clock3, p.clock4) END ELSE 0 END AS p2_r,
+               CASE WHEN p.clock1Adj IS NOT NULL AND p.clock2Adj IS NOT NULL THEN CASE WHEN p.clock2Adj < p.clock1Adj THEN CASE WHEN (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL OR (p.clock2 < p.clock1 AND DATEDIFF(SECOND, p.clock1Adj, p.clock2Adj) + 86400 <= 57600)) THEN DATEDIFF(SECOND, p.clock1Adj, p.clock2Adj) + 86400 ELSE 0 END ELSE DATEDIFF(SECOND, p.clock1Adj, p.clock2Adj) END ELSE 0 END AS p1_a,
+               CASE WHEN p.clock3Adj IS NOT NULL AND p.clock4Adj IS NOT NULL THEN CASE WHEN p.clock4Adj < p.clock3Adj THEN CASE WHEN (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL OR (p.clock4 < p.clock3 AND DATEDIFF(SECOND, p.clock3Adj, p.clock4Adj) + 86400 <= 57600)) THEN DATEDIFF(SECOND, p.clock3Adj, p.clock4Adj) + 86400 ELSE 0 END ELSE DATEDIFF(SECOND, p.clock3Adj, p.clock4Adj) END ELSE 0 END AS p2_a,
+               CASE WHEN p.clock1 IS NOT NULL AND p.clock2 IS NOT NULL THEN CASE WHEN p.clock2 < p.clock1 THEN CASE WHEN (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL OR DATEDIFF(SECOND, p.clock1, p.clock2) + 86400 <= 57600) THEN DATEDIFF(SECOND, p.clock1, p.clock2) + 86400 ELSE 0 END ELSE DATEDIFF(SECOND, p.clock1, p.clock2) END ELSE 0 END AS p1_r,
+               CASE WHEN p.clock3 IS NOT NULL AND p.clock4 IS NOT NULL THEN CASE WHEN p.clock4 < p.clock3 THEN CASE WHEN (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL OR DATEDIFF(SECOND, p.clock3, p.clock4) + 86400 <= 57600) THEN DATEDIFF(SECOND, p.clock3, p.clock4) + 86400 ELSE 0 END ELSE DATEDIFF(SECOND, p.clock3, p.clock4) END ELSE 0 END AS p2_r,
                DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock1Adj), CAST(p.attendanceDate AS DATETIME)) AS dt1_a,
-               DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock2Adj) + CASE WHEN p.clock2Adj < p.clock1Adj THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt2_a,
-               DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock3Adj) + CASE WHEN p.clock3Adj < ISNULL(p.clock1Adj, p.clock3Adj) THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt3_a,
-               DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock4Adj) + CASE WHEN p.clock4Adj < ISNULL(p.clock1Adj, p.clock4Adj) THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt4_a,
+               DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock2Adj) + CASE WHEN p.clock2Adj < p.clock1Adj AND (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL OR (p.clock2 < p.clock1 AND DATEDIFF(SECOND, p.clock1Adj, p.clock2Adj) + 86400 <= 57600)) THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt2_a,
+               DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock3Adj) + CASE WHEN p.clock3Adj < ISNULL(p.clock1Adj, p.clock3Adj) AND (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL OR (p.clock3 < ISNULL(p.clock1, p.clock3) AND DATEDIFF(SECOND, ISNULL(p.clock1Adj, p.clock3Adj), p.clock3Adj) + 86400 <= 57600)) THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt3_a,
+               DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock4Adj) + CASE WHEN p.clock4Adj < ISNULL(p.clock1Adj, p.clock4Adj) AND (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL OR (p.clock4 < ISNULL(p.clock1, p.clock4) AND DATEDIFF(SECOND, ISNULL(p.clock1Adj, p.clock4Adj), p.clock4Adj) + 86400 <= 57600)) THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt4_a,
                DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock1), CAST(p.attendanceDate AS DATETIME)) AS dt1_r,
-               DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock2) + CASE WHEN p.clock2 < p.clock1 THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt2_r,
-               DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock3) + CASE WHEN p.clock3 < ISNULL(p.clock1, p.clock3) THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt3_r,
-               DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock4) + CASE WHEN p.clock4 < ISNULL(p.clock1, p.clock4) THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt4_r,
+               DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock2) + CASE WHEN p.clock2 < p.clock1 AND (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL OR DATEDIFF(SECOND, p.clock1, p.clock2) + 86400 <= 57600) THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt2_r,
+               DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock3) + CASE WHEN p.clock3 < ISNULL(p.clock1, p.clock3) AND (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL OR DATEDIFF(SECOND, ISNULL(p.clock1, p.clock3), p.clock3) + 86400 <= 57600) THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt3_r,
+               DATEADD(SECOND, DATEDIFF(SECOND, '00:00:00', p.clock4) + CASE WHEN p.clock4 < ISNULL(p.clock1, p.clock4) AND (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL OR DATEDIFF(SECOND, ISNULL(p.clock1, p.clock4), p.clock4) + 86400 <= 57600) THEN 86400 ELSE 0 END, CAST(p.attendanceDate AS DATETIME)) AS dt4_r,
                CASE WHEN p.punchStatusFlag IN ('Paired Punches', '4 Punches', 'Missed Mid-Shift Punch', 'Excess Punches') THEN 1 ELSE 0 END AS isValid
         FROM dbo.stg_AttendanceProcessedPunches p
     ),
@@ -350,9 +363,9 @@ BEGIN
                DATEDIFF(SECOND, '00:00:00', o.shiftStartTime) AS StartSec,
                CASE WHEN o.shiftEndTime < o.shiftStartTime THEN DATEDIFF(SECOND, '00:00:00', o.shiftEndTime) + 86400 ELSE DATEDIFF(SECOND, '00:00:00', o.shiftEndTime) END AS EndSec,
                CASE WHEN o.clock1Adj IS NOT NULL THEN DATEDIFF(SECOND, '00:00:00', o.clock1Adj) END AS InSecAdj,
-               CASE WHEN COALESCE(o.clock4Adj, o.clock2Adj) IS NULL THEN NULL WHEN COALESCE(o.clock4Adj, o.clock2Adj) < o.clock1Adj THEN DATEDIFF(SECOND, '00:00:00', COALESCE(o.clock4Adj, o.clock2Adj)) + 86400 ELSE DATEDIFF(SECOND, '00:00:00', COALESCE(o.clock4Adj, o.clock2Adj)) END AS OutSecAdj,
+               CASE WHEN COALESCE(o.clock4Adj, o.clock2Adj) IS NULL THEN NULL WHEN COALESCE(o.clock4Adj, o.clock2Adj) < o.clock1Adj AND (o.shiftEndTime < o.shiftStartTime OR o.shiftStartTime IS NULL OR (COALESCE(o.clock4, o.clock2) < o.clock1 AND DATEDIFF(SECOND, o.clock1Adj, COALESCE(o.clock4Adj, o.clock2Adj)) + 86400 <= 57600)) THEN DATEDIFF(SECOND, '00:00:00', COALESCE(o.clock4Adj, o.clock2Adj)) + 86400 ELSE DATEDIFF(SECOND, '00:00:00', COALESCE(o.clock4Adj, o.clock2Adj)) END AS OutSecAdj,
                CASE WHEN o.clock1 IS NOT NULL THEN DATEDIFF(SECOND, '00:00:00', o.clock1) END AS InSecRaw,
-               CASE WHEN COALESCE(o.clock4, o.clock2) IS NULL THEN NULL WHEN COALESCE(o.clock4, o.clock2) < o.clock1 THEN DATEDIFF(SECOND, '00:00:00', COALESCE(o.clock4, o.clock2)) + 86400 ELSE DATEDIFF(SECOND, '00:00:00', COALESCE(o.clock4, o.clock2)) END AS OutSecRaw
+               CASE WHEN COALESCE(o.clock4, o.clock2) IS NULL THEN NULL WHEN COALESCE(o.clock4, o.clock2) < o.clock1 AND (o.shiftEndTime < o.shiftStartTime OR o.shiftStartTime IS NULL OR DATEDIFF(SECOND, o.clock1, COALESCE(o.clock4, o.clock2)) + 86400 <= 57600) THEN DATEDIFF(SECOND, '00:00:00', COALESCE(o.clock4, o.clock2)) + 86400 ELSE DATEDIFF(SECOND, '00:00:00', COALESCE(o.clock4, o.clock2)) END AS OutSecRaw
         FROM CTE_Overlap o
     )
     INSERT INTO dbo.stg_AttendanceTimeCalcs
@@ -395,7 +408,7 @@ BEGIN
                    OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS HasAnyPunch,
                MAX(CASE WHEN d.shiftAssigned LIKE '%TX%' THEN 1 ELSE 0 END)
                    OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS HasTxShift,
-               CASE WHEN d.employeeNum IN ('PMK00018', 'PMK00062') THEN 1 ELSE 0 END AS IsFixed10hEmp,
+               0 AS IsFixed10hEmp,
                ROW_NUMBER() OVER (
                    PARTITION BY d.employeeNum, d.attendanceDate
                    ORDER BY d.RowTotalWorkingTimeAdj DESC, d.clock1Adj ASC, d.attendanceRowId ASC

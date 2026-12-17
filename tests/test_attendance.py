@@ -596,6 +596,23 @@ class ShiftPunchRulesTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 parse_shift_punch_rules([("Tên Ca", "Số lần chấm ra/vào", "Nghỉ Ca"), ("CN1_X", bad_punches, bad_break)])
 
+    def test_payroll_sp_guards_punch_culling_overnight_and_fixed10h(self) -> None:
+        from pathlib import Path
+
+        sp_path = Path(__file__).resolve().parents[1] / "sql" / "procedures" / "usp_RefreshAttendancePayroll.sql"
+        sql_text = sp_path.read_text(encoding="utf-8")
+        # HasNext/HasPrev must require punch outside current shift and closer to neighbor shift
+        self.assertIn("p.clock3_dt > p.ShiftEndDT", sql_text)
+        self.assertIn("p.clock1_dt < p.ShiftStartDT", sql_text)
+        self.assertIn("p.NextShiftStartDT = p.ShiftEndDT AND p.clock3_dt >= DATEADD(MINUTE, -90, p.ShiftEndDT)", sql_text)
+        # 2-punch first/last selection must check original TotalPunches > 2
+        self.assertIn("c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2", sql_text)
+        # Midnight +86400 rollover must guard against clamping inversions while preserving midnight OT
+        self.assertIn("DATEDIFF(SECOND, p.clock1Adj, p.clock2Adj) + 86400 <= 57600", sql_text)
+        self.assertIn("DATEDIFF(SECOND, o.clock1Adj, COALESCE(o.clock4Adj, o.clock2Adj)) + 86400 <= 57600", sql_text)
+        # Fixed 10h override for PMK00018/PMK00062 disabled
+        self.assertIn("0 AS IsFixed10hEmp", sql_text)
+
 
 if __name__ == "__main__":
     unittest.main()

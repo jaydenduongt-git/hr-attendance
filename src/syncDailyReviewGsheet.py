@@ -393,7 +393,9 @@ def sync_prelim_review(engine, spreadsheet, start_date: str, end_date: str) -> i
         with_retry(ws.clear)
         headers = list(prelim_df.columns)
         rows_to_insert = [headers] + [[to_cell(row.get(col, "")) for col in headers] for _, row in prelim_df.iterrows()]
-        return append_rows_in_chunks(ws, rows_to_insert) - 1
+        written = append_rows_in_chunks(ws, rows_to_insert) - 1
+        logger.info("PRELIM REVIEW synced %d row(s) to '%s'.", written, PRELIM_TAB)
+        return written
     except Exception as exc:
         logger.error("PRELIM sync error (continuing): %s", exc)
         return 0
@@ -437,7 +439,13 @@ def run(args, start_date_str: str, end_date_str: str) -> None:
                 totals["UPDATE"] = insert_rows_at_top(main_ws, rows_to_insert)
 
         if not args.dry_run:
-            sync_prelim_review(engine, spreadsheet, start_date_str, end_date_str)
+            prelim_rows = sync_prelim_review(engine, spreadsheet, start_date_str, end_date_str)
+            logger.info(
+                "Workflow done | main_inserted=%d main_sheet_added=%d prelim_rows=%d",
+                totals["INSERT"],
+                totals["UPDATE"],
+                prelim_rows,
+            )
     except Exception as exc:
         error = str(exc)
         logger.error("Error during execution: %s", error)

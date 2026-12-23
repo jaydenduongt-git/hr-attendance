@@ -1,7 +1,7 @@
 PYTHON ?= $(shell test -x .venv/bin/python && echo .venv/bin/python || echo python3)
 RUFF ?= $(shell command -v ruff 2>/dev/null || echo ../data-platform/ingestion/pmk_dw_preprod/.venv/bin/ruff)
 
-.PHONY: lint test check sync-skills pic-extract daily-morning daily-evening daily export-november local-pic-extract local-daily
+.PHONY: lint test check sync-skills pic-extract drive-extract daily-morning daily-evening daily export-november local-pic-extract local-daily
 
 lint:
 	"$(RUFF)" check --config ruff.toml src tests
@@ -14,6 +14,9 @@ check: lint test
 
 pic-extract:
 	"$(PYTHON)" -m src.extractScheduleFromPic
+
+drive-extract:
+	"$(PYTHON)" -m src.extractScheduleFromDriveExcel $(if $(WEEK),--week $(WEEK),) --map-employees $(if $(filter 1 true,$(WRITE)),--write-db,)
 
 daily-morning:
 	"$(PYTHON)" -m src.runAttendanceDaily --phase morning

@@ -32,8 +32,19 @@ from dotenv import load_dotenv
 from google.auth.transport.requests import Request
 from google.oauth2 import service_account
 import openpyxl
+import pandas as pd
+
+from src.common import make_lookup_key
 
 log = logging.getLogger("hr_attendance.drive_excel")
+
+BRANCH_LABELS = {
+    "BH_ALL": "TỔNG HỢP",
+    "BVB": "BVB",
+    "TC4": "CN TC4",
+    "TU": "CN TÂN UYÊN",
+    "DĨ AN": "CN DĨ AN",
+}
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 XLSM_MIME = "application/vnd.ms-excel.sheet.macroEnabled.12"
@@ -105,8 +116,8 @@ def nfc_clean(value: Any) -> str:
 
 
 def lookup_key(name: str) -> str:
-    """Case-insensitive NFC key preserving Vietnamese diacritics."""
-    return nfc_clean(name).upper()
+    """Delegate directly to canonical src.common.make_lookup_key (preserves Vietnamese diacritics)."""
+    return make_lookup_key(nfc_clean(name))
 
 
 def _parse_weekday(label: Any) -> int | None:
@@ -491,19 +502,66 @@ def download_drive_excel(file_meta: dict[str, Any], token: str, dest_dir: Path) 
     return dest
 
 
+def rows_to_dataframe(
+    rows: list[ScheduleRow],
+    nick_to_id: dict[str, str],
+    id_to_nick: dict[str, str],
+    *,
+    executed_by: str = "drive_excel",
+) -> tuple[pd.DataFrame, list[str]]:
+    """Map parsed ScheduleRows into the exact CSV_COLS schema used by tbl_weeklyAttendancePicExtract."""
+    records: list[dict[str, Any]] = []
+    unresolved: list[str] = []
+    seen_unresolved: set[str] = set()
+    for r in rows:
+        emp_num = nick_to_id.get(r.employee_key, "")
+        if emp_num:
+            nick_display = id_to_nick.get(emp_num, r.employee_raw)
+        else:
+            nick_display = r.employee_raw
+            marker = f"{r.branch}:{r.work_date}:{r.employee_raw}"
+            if marker not in seen_unresolved:
+                seen_unresolved.add(marker)
+                unresolved.append(marker)
+        branch_label = BRANCH_LABELS.get(r.branch, r.branch)
+        records.append(
+            {
+                "attendanceDate": r.work_date,
+                "employeeNum": emp_num or r.employee_raw,
+                "employeeNickName": nick_display,
+                "week": r.week,
+                "workPosition": r.work_position,
+                "shiftAssigned": r.shift_code,
+                "branch": branch_label,
+                "extractedPicName": f"{r.source_file}#{nfc_clean(r.tab_name)}",
+                "executedBy": executed_by,
+                "workPeriod": r.work_hours,
+                "breakDuration": r.break_minutes,
+            }
+        )
+    df = pd.DataFrame(records)
+    if not df.empty:
+        df = df.drop_duplicates(subset=["attendanceDate", "employeeNum", "shiftAssigned"], keep="last").reset_index(drop=True)
+    return df, unresolved
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Shadow trial: extract weekly schedule directly from Drive Excel files.")
+    parser = argparse.ArgumentParser(description="Direct Drive Excel weekly schedule extractor.")
     parser.add_argument("--folder-id", default="12aCH0qmp8NdWBIW-1n1vwaljFbec_P10")
-    parser.add_argument("--week", type=int, required=True, help="Target ISO week number (e.g. 52)")
+    parser.add_argument("--week", type=int, default=None, help="Target ISO week number (defaults to current ISO week).")
     parser.add_argument("--local-dir", type=Path, default=None, help="Parse already-downloaded local xlsx files instead of Drive.")
     parser.add_argument("--download-dir", type=Path, default=Path("logs/drive_excel_cache"))
     parser.add_argument("--env-file", type=Path, default=Path("msSQL.env"))
     parser.add_argument("--list-only", action="store_true", help="List Excel files in the Drive folder and exit.")
+    parser.add_argument("--write-db", action="store_true", help="Load mapped rows into SQL Server dbo.tbl_weeklyAttendancePicExtract.")
+    parser.add_argument("--map-employees", action="store_true", help="Map nicknames using Google Sheets EMP_SHEET_ID.")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-7s | %(message)s", datefmt="%H:%M:%S")
     if args.env_file.is_file():
         load_dotenv(args.env_file)
+
+    target_week = args.week if args.week is not None else date.today().isocalendar().week
 
     paths: list[tuple[Path, str]] = []
     if args.local_dir is not None:
@@ -524,13 +582,38 @@ def main(argv: list[str] | None = None) -> int:
     all_rows: list[ScheduleRow] = []
     all_meta: list[dict[str, Any]] = []
     for path, src_name in paths:
-        rows, meta = parse_workbook(path, target_week=args.week, source_file=src_name)
+        rows, meta = parse_workbook(path, target_week=target_week, source_file=src_name)
         all_rows.extend(rows)
         all_meta.extend(meta)
 
     for m in all_meta:
         log.info("PARSED %s [%s] layout=%s date_fmt=%s rows=%d", m["file"], m["tab"], m["layout"], m["date_format"], m["rows"])
-    log.info("TOTAL shadow rows extracted for Week %d: %d (0 SQL writes, $0.00 AI cost)", args.week, len(all_rows))
+
+    if not args.map_employees and not args.write_db:
+        log.info("TOTAL shadow rows extracted for Week %d: %d (0 SQL writes, $0.00 AI cost)", target_week, len(all_rows))
+        return 0
+
+    from src.common import create_mssql_engine
+    from src.extractScheduleFromPic import load_employee_mapping, load_sqlserver
+
+    nick_to_id, id_to_nick = load_employee_mapping(os.environ["EMP_SHEET_ID"], os.environ["GOOGLE_KEY_FILE"])
+    user = os.getenv("EXECUTED_BY", "drive_excel")
+    df, unresolved = rows_to_dataframe(all_rows, nick_to_id, id_to_nick, executed_by=user)
+    if unresolved:
+        log.warning("Unresolved nickname(s) (%d cell(s), kept raw): %s", len(unresolved), ", ".join(unresolved[:12]))
+    log.info("Mapped %d unique row(s) for Week %d (unresolved=%d).", len(df), target_week, len(unresolved))
+
+    if not args.write_db:
+        log.info("DRY-RUN complete: 0 SQL writes, $0.00 AI cost.")
+        return 0
+
+    engine = create_mssql_engine()
+    try:
+        for pic_name, sub_df in df.groupby("extractedPicName", sort=True):
+            counts = load_sqlserver(engine, sub_df.reset_index(drop=True), str(pic_name), guard=0.5)
+            log.info("LOADED %s: %d rows | %s", pic_name, len(sub_df), dict(counts))
+    finally:
+        engine.dispose()
     return 0
 
 

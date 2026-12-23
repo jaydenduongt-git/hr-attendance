@@ -10,9 +10,11 @@ import openpyxl
 
 from src.extractScheduleFromDriveExcel import (
     DateAmbiguityError,
+    ScheduleRow,
     lookup_key,
     parse_workbook,
     resolve_week_dates,
+    rows_to_dataframe,
 )
 
 
@@ -91,6 +93,49 @@ class DriveExcelExtractorTests(unittest.TestCase):
         self.assertEqual(len(rows), 4)
         self.assertEqual(rows[2].work_position, "KHO HÀNG")  # inherited via merge!
         self.assertEqual({r.employee_key for r in rows}, {"A PHI", "A CHÂU", "TÀI BS"})
+
+    def test_rows_to_dataframe_maps_known_and_flags_unresolved(self) -> None:
+        sample = [
+            ScheduleRow(
+                source_file="Tuan_52.xlsx",
+                tab_name="DĨ AN ",
+                branch="DĨ AN",
+                week=52,
+                work_date="2026-12-24",
+                weekday="THỨ 5",
+                work_position="TÀI XẾ GN",
+                shift_code="CN4_TX_Ca3",
+                work_hours="04:00-.....",
+                break_minutes=None,
+                employee_raw="A CHÂU",
+                employee_key="A CHÂU",
+            ),
+            ScheduleRow(
+                source_file="Tuan_52.xlsx",
+                tab_name="DĨ AN ",
+                branch="DĨ AN",
+                week=52,
+                work_date="2026-12-24",
+                weekday="THỨ 5",
+                work_position="TÀI XẾ GN",
+                shift_code="CN4_TX_Ca3",
+                work_hours="04:00-.....",
+                break_minutes=None,
+                employee_raw="TÀI BS",
+                employee_key="TÀI BS",
+            ),
+        ]
+        df, unresolved = rows_to_dataframe(
+            sample,
+            nick_to_id={"A CHÂU": "PMK00099"},
+            id_to_nick={"PMK00099": "A CHÂU"},
+            executed_by="tester",
+        )
+        self.assertEqual(len(df), 2)
+        self.assertEqual(df.loc[0, "employeeNum"], "PMK00099")
+        self.assertEqual(df.loc[0, "branch"], "CN DĨ AN")
+        self.assertEqual(df.loc[0, "extractedPicName"], "Tuan_52.xlsx#DĨ AN")
+        self.assertEqual(unresolved, ["DĨ AN:2026-12-24:TÀI BS"])
 
 
 if __name__ == "__main__":

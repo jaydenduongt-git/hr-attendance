@@ -259,18 +259,27 @@ def _extract_rows_from_block(
     hours_col: int,
     break_col: int | None,
     day_start_col: int,
+    stop_at_blank: bool = False,
 ) -> list[ScheduleRow]:
     rows: list[ScheduleRow] = []
+    seen_shift = False
     for r in range(start_row, len(grid)):
         row = grid[r]
         if shift_col >= len(row):
+            if stop_at_blank and seen_shift:
+                break
             continue
         raw_shift = row[shift_col]
         shift_pairs = _split_shift_pairs(raw_shift, row[hours_col] if hours_col < len(row) else "")
         if not shift_pairs:
+            if stop_at_blank and seen_shift:
+                break
             continue
         if not all(SHIFT_CODE_RE.match(sc) for sc, _ in shift_pairs):
+            if stop_at_blank and seen_shift:
+                break
             continue
+        seen_shift = True
         pos = nfc_clean(row[pos_col]) if pos_col < len(row) else ""
         brk = _parse_break_minutes(row[break_col]) if (break_col is not None and break_col < len(row)) else None
         for d_idx in range(7):
@@ -395,6 +404,7 @@ def parse_multi_week_tab(
             hours_col=c + 2,
             break_col=break_col,
             day_start_col=day_col,
+            stop_at_blank=True,
         )
         matches.append((rows, fmt))
     if len(matches) == 0:

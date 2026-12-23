@@ -140,7 +140,12 @@ def _try_parse_text_dates(raw_values: list[str], order: str) -> list[date] | Non
     return out
 
 
-def _is_consecutive_week(dates: list[date], weekdays: list[int] | None, target_week: int | None) -> bool:
+def _is_consecutive_week(
+    dates: list[date],
+    weekdays: list[int] | None,
+    target_week: int | None,
+    target_year: int | None = None,
+) -> bool:
     if len(dates) != 7:
         return False
     for idx in range(1, 7):
@@ -150,7 +155,10 @@ def _is_consecutive_week(dates: list[date], weekdays: list[int] | None, target_w
         return False
     if weekdays is not None and any(dates[i].weekday() != weekdays[i] for i in range(7)):
         return False
-    if target_week is not None and dates[0].isocalendar().week != target_week:
+    iso = dates[0].isocalendar()
+    if target_week is not None and iso.week != target_week:
+        return False
+    if target_year is not None and iso.year != target_year:
         return False
     return True
 
@@ -160,6 +168,7 @@ def resolve_week_dates(
     raw_weekdays: list[Any] | None = None,
     *,
     target_week: int | None = None,
+    target_year: int | None = None,
 ) -> tuple[list[date], str]:
     """Resolve 7 header date cells (Excel date, serial number, dd/mm/yyyy, or mm/dd/yyyy).
 
@@ -190,8 +199,10 @@ def resolve_week_dates(
             all_direct = False
             break
     if all_direct:
-        if not _is_consecutive_week(direct, weekdays, target_week):
-            raise DateAmbiguityError(f"Excel dates do not match consecutive Mon-Sun week {target_week}: {direct}")
+        if not _is_consecutive_week(direct, weekdays, target_week, target_year):
+            raise DateAmbiguityError(
+                f"Excel dates do not match consecutive Mon-Sun week {target_week} (year={target_year}): {direct}"
+            )
         return direct, "EXCEL_DATE"
 
     # Case 2: text dates (solve dd/mm/yyyy vs mm/dd/yyyy across all 7 cells together)
@@ -199,7 +210,7 @@ def resolve_week_dates(
     valid: list[tuple[str, list[date]]] = []
     for order in ("DMY", "MDY"):
         cand = _try_parse_text_dates(texts, order)
-        if cand is not None and _is_consecutive_week(cand, weekdays, target_week):
+        if cand is not None and _is_consecutive_week(cand, weekdays, target_week, target_year):
             valid.append((order, cand))
 
     if len(valid) == 1:
@@ -326,6 +337,7 @@ def parse_branch_tab(
     *,
     source_file: str,
     target_week: int,
+    target_year: int | None = None,
 ) -> tuple[list[ScheduleRow], str] | None:
     """Parse a single-branch weekly tab (layout: Tuan_52.xlsx)."""
     if ws.max_row < 5 or ws.max_column < 10:
@@ -342,7 +354,7 @@ def parse_branch_tab(
     # Locate the 7 date cells (cols E..K => index 4..10) on R3 (index 2) and weekdays on R4 (index 3)
     raw_dates = [grid[2][c] if c < len(grid[2]) else None for c in range(4, 11)]
     raw_wd = [grid[3][c] if c < len(grid[3]) else None for c in range(4, 11)]
-    dates, fmt = resolve_week_dates(raw_dates, raw_wd, target_week=target_week)
+    dates, fmt = resolve_week_dates(raw_dates, raw_wd, target_week=target_week, target_year=target_year)
     weekdays = [nfc_clean(w) for w in raw_wd]
     branch = nfc_clean(ws.title)
     rows = _extract_rows_from_block(
@@ -369,6 +381,7 @@ def parse_multi_week_tab(
     *,
     source_file: str,
     target_week: int,
+    target_year: int | None = None,
 ) -> tuple[list[ScheduleRow], str] | None:
     """Parse a horizontal multi-week tab (layout: BH schedule tab 'Lich')."""
     if ws.max_row < 4 or ws.max_column < 11:
@@ -398,7 +411,7 @@ def parse_multi_week_tab(
             raise LayoutError(f"Could not locate 'Thứ 2' header in week {target_week} block at col {c + 1} ({ws.title!r})")
         raw_dates = [grid[1][day_col + i] for i in range(7)]
         raw_wd = [grid[2][day_col + i] for i in range(7)]
-        dates, fmt = resolve_week_dates(raw_dates, raw_wd, target_week=target_week)
+        dates, fmt = resolve_week_dates(raw_dates, raw_wd, target_week=target_week, target_year=target_year)
         weekdays = [nfc_clean(w) for w in raw_wd]
         rows = _extract_rows_from_block(
             grid=grid,
@@ -425,7 +438,27 @@ def parse_multi_week_tab(
     return matches[0]
 
 
-def parse_workbook(path: Path, *, target_week: int, source_file: str | None = None) -> tuple[list[ScheduleRow], list[dict[str, Any]]]:
+def detect_duplicate_sources(meta: list[dict[str, Any]]) -> None:
+    """Fail closed if two different files/tabs provide the same (branch, iso_year, week)."""
+    seen: dict[tuple[str, int, int], str] = {}
+    for m in meta:
+        key = (str(m["branch"]), int(m["iso_year"]), int(m["week"]))
+        origin = f"{m['file']}#{m['tab']}"
+        if key in seen:
+            raise LayoutError(
+                f"Duplicate schedule for branch={key[0]} iso_year={key[1]} week={key[2]}: "
+                f"{seen[key]} vs {origin}"
+            )
+        seen[key] = origin
+
+
+def parse_workbook(
+    path: Path,
+    *,
+    target_week: int,
+    target_year: int | None = None,
+    source_file: str | None = None,
+) -> tuple[list[ScheduleRow], list[dict[str, Any]]]:
     """Parse all matching week tabs in an Excel workbook using fail-closed rules."""
     wb = openpyxl.load_workbook(path, data_only=True)
     src_name = source_file or path.name
@@ -433,45 +466,64 @@ def parse_workbook(path: Path, *, target_week: int, source_file: str | None = No
     meta: list[dict[str, Any]] = []
     for name in wb.sheetnames:
         ws = wb[name]
-        parsed = parse_branch_tab(ws, source_file=src_name, target_week=target_week)
+        parsed = parse_branch_tab(ws, source_file=src_name, target_week=target_week, target_year=target_year)
         layout = "branch_tabs"
         if parsed is None:
-            parsed = parse_multi_week_tab(ws, source_file=src_name, target_week=target_week)
+            parsed = parse_multi_week_tab(ws, source_file=src_name, target_week=target_week, target_year=target_year)
             layout = "multi_week_horizontal"
         if parsed is not None:
             rows, fmt = parsed
             all_rows.extend(rows)
-            meta.append({"file": src_name, "tab": name, "layout": layout, "date_format": fmt, "rows": len(rows)})
+            branch = rows[0].branch if rows else nfc_clean(name)
+            iso_yr = date.fromisoformat(rows[0].work_date).isocalendar().year if rows else (target_year or 0)
+            meta.append(
+                {
+                    "file": src_name,
+                    "tab": name,
+                    "branch": branch,
+                    "iso_year": iso_yr,
+                    "week": target_week,
+                    "layout": layout,
+                    "date_format": fmt,
+                    "rows": len(rows),
+                }
+            )
     return all_rows, meta
 
 
 def list_direct_excel_files(folder_id: str, key_file: Path) -> tuple[list[dict[str, Any]], str]:
-    """List ONLY direct Excel/Sheets children of `folder_id` (zero subfolders, zero shortcuts)."""
+    """List ONLY direct Excel/Sheets children of `folder_id` across all pages (zero subfolders/shortcuts)."""
     creds = service_account.Credentials.from_service_account_file(
         str(key_file),
         scopes=["https://www.googleapis.com/auth/drive.readonly"],
     )
     creds.refresh(Request())
     q = f"'{folder_id}' in parents and trashed = false"
-    params = urllib.parse.urlencode(
-        {
+    excel_files: list[dict[str, Any]] = []
+    page_token: str | None = None
+    while True:
+        query_params: dict[str, str | int] = {
             "q": q,
-            "fields": "files(id,name,mimeType,size,md5Checksum,modifiedTime)",
+            "fields": "nextPageToken,files(id,name,mimeType,size,md5Checksum,modifiedTime)",
             "pageSize": 100,
             "supportsAllDrives": "true",
             "includeItemsFromAllDrives": "true",
         }
-    )
-    req = urllib.request.Request(  # noqa: S310
-        f"https://www.googleapis.com/drive/v3/files?{params}",
-        headers={"Authorization": f"Bearer {creds.token}"},
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310
-        data = json.loads(resp.read().decode("utf-8"))
-    excel_files = [
-        f for f in data.get("files", [])
-        if f.get("mimeType") in ALLOWED_MIMES
-    ]
+        if page_token:
+            query_params["pageToken"] = page_token
+        params = urllib.parse.urlencode(query_params)
+        req = urllib.request.Request(  # noqa: S310
+            f"https://www.googleapis.com/drive/v3/files?{params}",
+            headers={"Authorization": f"Bearer {creds.token}"},
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310
+            data = json.loads(resp.read().decode("utf-8"))
+        for f in data.get("files", []):
+            if f.get("mimeType") in ALLOWED_MIMES:
+                excel_files.append(f)
+        page_token = data.get("nextPageToken")
+        if not page_token:
+            break
     return sorted(excel_files, key=lambda x: str(x.get("name", ""))), str(creds.token)
 
 
@@ -549,6 +601,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Direct Drive Excel weekly schedule extractor.")
     parser.add_argument("--folder-id", default="12aCH0qmp8NdWBIW-1n1vwaljFbec_P10")
     parser.add_argument("--week", type=int, default=None, help="Target ISO week number (defaults to current ISO week).")
+    parser.add_argument("--year", type=int, default=None, help="Target ISO year (defaults to current ISO year when --week omitted).")
     parser.add_argument("--local-dir", type=Path, default=None, help="Parse already-downloaded local xlsx files instead of Drive.")
     parser.add_argument("--download-dir", type=Path, default=Path("logs/drive_excel_cache"))
     parser.add_argument("--env-file", type=Path, default=Path("msSQL.env"))
@@ -561,7 +614,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.env_file.is_file():
         load_dotenv(args.env_file)
 
-    target_week = args.week if args.week is not None else date.today().isocalendar().week
+    today_iso = date.today().isocalendar()
+    target_week = args.week if args.week is not None else today_iso.week
+    target_year = args.year if args.year is not None else (today_iso.year if args.week is None else None)
 
     paths: list[tuple[Path, str]] = []
     if args.local_dir is not None:
@@ -582,9 +637,11 @@ def main(argv: list[str] | None = None) -> int:
     all_rows: list[ScheduleRow] = []
     all_meta: list[dict[str, Any]] = []
     for path, src_name in paths:
-        rows, meta = parse_workbook(path, target_week=target_week, source_file=src_name)
+        rows, meta = parse_workbook(path, target_week=target_week, target_year=target_year, source_file=src_name)
         all_rows.extend(rows)
         all_meta.extend(meta)
+
+    detect_duplicate_sources(all_meta)
 
     for m in all_meta:
         log.info("PARSED %s [%s] layout=%s date_fmt=%s rows=%d", m["file"], m["tab"], m["layout"], m["date_format"], m["rows"])

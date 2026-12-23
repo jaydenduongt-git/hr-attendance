@@ -10,7 +10,9 @@ import openpyxl
 
 from src.extractScheduleFromDriveExcel import (
     DateAmbiguityError,
+    LayoutError,
     ScheduleRow,
+    detect_duplicate_sources,
     lookup_key,
     parse_workbook,
     resolve_week_dates,
@@ -136,6 +138,23 @@ class DriveExcelExtractorTests(unittest.TestCase):
         self.assertEqual(df.loc[0, "branch"], "CN DĨ AN")
         self.assertEqual(df.loc[0, "extractedPicName"], "Tuan_52.xlsx#DĨ AN")
         self.assertEqual(unresolved, ["DĨ AN:2026-12-24:TÀI BS"])
+
+    def test_target_year_and_duplicate_source_guard(self) -> None:
+        wd = ["THỨ 2", "THỨ 3", "THỨ 4", "THỨ 5", "THỨ 6", "THỨ 7", "CHỦ NHẬT"]
+        with self.assertRaises(DateAmbiguityError):
+            resolve_week_dates(
+                ["21/12/2026", "22/12/2026", "23/12/2026", "24/12/2026", "25/12/2026", "26/12/2026", "27/12/2026"],
+                wd,
+                target_week=52,
+                target_year=2027,
+            )
+        with self.assertRaises(LayoutError):
+            detect_duplicate_sources(
+                [
+                    {"file": "Tuan_52.xlsx", "tab": "BVB", "branch": "BVB", "iso_year": 2026, "week": 52},
+                    {"file": "Tuan_52_v2.xlsx", "tab": "BVB", "branch": "BVB", "iso_year": 2026, "week": 52},
+                ]
+            )
 
 
 if __name__ == "__main__":

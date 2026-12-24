@@ -174,14 +174,21 @@ class ExportReportTests(unittest.TestCase):
             self.assertEqual(wb["Daily Detail"].cell(5, 17).value, 480)
             # Summary by Employee remains unchanged (8.00 hours)
             self.assertAlmostEqual(float(wb["Summary by Employee"]["J5"].value), 8.0)
-            # Tổng Công layout & populated AL:AO, blank F:AJ and AP:AS
+            # Tổng Công layout & grouped banners, populated AL:AO (Night/Day/OT), blank F:AJ and AP:AS
             tc_ws = wb["Tổng Công"]
             self.assertTrue(tc_ws.row_dimensions[4].hidden)
             self.assertEqual(tc_ws["A6"].value, "STT")
             self.assertEqual(tc_ws["AK6"].value, "TỔNG \nCỘNG")
-            self.assertEqual(tc_ws["AM6"].value, "Giờ OT")
-            self.assertEqual(tc_ws["AQ6"].value, "Giờ Ca Ngày - Lễ")
-            self.assertEqual(tc_ws["AS6"].value, "Ngày Nghỉ")
+            self.assertEqual(tc_ws["AM6"].value, "3 cột này sẽ bao gồm tất cả ngày đi làm")
+            self.assertEqual(tc_ws["AP6"].value, "GIỜ NGÀY LỄ")
+            self.assertEqual(tc_ws["AR6"].value, "GIỜ NGÀY NGHỈ CA (không cố định ngày)")
+            self.assertEqual(tc_ws["AM7"].value, "Giờ Ca Đêm")
+            self.assertEqual(tc_ws["AN7"].value, "Giờ Ca Ngày")
+            self.assertEqual(tc_ws["AO7"].value, "Giờ OT")
+            self.assertIn("Giờ Ca Đêm", tc_ws["AP7"].value)
+            self.assertIn("bằng giờ ngày + giờ OT", tc_ws["AQ7"].value)
+            self.assertIn("ngày nghỉ ca", tc_ws["AR7"].value)
+            self.assertIn("bằng giờ ngày + giờ OT", tc_ws["AS7"].value)
             self.assertEqual(tc_ws["A9"].value, "I")
             self.assertEqual(tc_ws["B9"].value, "BỘ PHẬN KHO")
             self.assertEqual(tc_ws["B10"].value, "PMK001")
@@ -193,9 +200,9 @@ class ExportReportTests(unittest.TestCase):
                 self.assertIsNone(tc_ws.cell(10, c_idx).value)
             self.assertEqual(tc_ws["AK10"].value, "=SUM(F10:AJ10)")
             self.assertAlmostEqual(float(tc_ws["AL10"].value), 8.0)
-            self.assertAlmostEqual(float(tc_ws["AM10"].value), 0.0)
-            self.assertAlmostEqual(float(tc_ws["AN10"].value), 8.0)
-            self.assertAlmostEqual(float(tc_ws["AO10"].value), 0.0)
+            self.assertAlmostEqual(float(tc_ws["AM10"].value), 0.0)  # Night
+            self.assertAlmostEqual(float(tc_ws["AN10"].value), 8.0)  # Day
+            self.assertAlmostEqual(float(tc_ws["AO10"].value), 0.0)  # OT
             self.assertEqual(tc_ws["A11"].value, "TỔNG CỘNG")
 
     def test_detail_hours_precision_and_multimonth_tong_cong(self) -> None:
@@ -305,13 +312,13 @@ class ExportReportTests(unittest.TestCase):
             self.assertAlmostEqual(float(tc_nov["G10"].value), 1.0)
             self.assertIsNone(tc_nov["F10"].value)
             self.assertAlmostEqual(float(tc_nov["AL10"].value), 1.0)
-            self.assertAlmostEqual(float(tc_nov["AM10"].value), 0.75)
+            self.assertAlmostEqual(float(tc_nov["AO10"].value), 0.75)  # OT moved AM->AO
             self.assertEqual(tc_nov["A11"].value, "II")
             self.assertEqual(tc_nov["B11"].value, "BỘ PHẬN VAN_HANH")
             self.assertEqual(tc_nov["A12"].value, 1)
             self.assertAlmostEqual(float(tc_nov["H12"].value), 2.0)
             self.assertAlmostEqual(float(tc_nov["AL12"].value), 2.0)
-            self.assertAlmostEqual(float(tc_nov["AO12"].value), 1.0)
+            self.assertAlmostEqual(float(tc_nov["AM12"].value), 1.0)  # Night moved AO->AM
             self.assertEqual(tc_nov["AL13"].value, "=SUM(AL9,AL11)")
             tc_dec = wb["Tổng Công 2026-12"]
             self.assertEqual(tc_dec["B9"].value, "CHƯA PHÂN BỘ PHẬN")

@@ -919,12 +919,12 @@ def _build_tong_cong_sheet(
     ws.row_dimensions[4].hidden = True
     ws.row_dimensions[5].height = 6
 
-    # Rows 6-8 merged headers (A..AS = 45 cols)
+    # Rows 6-8 merged headers (A..AS = 45 cols) with grouped banners on AM:AS
     ws.row_dimensions[6].height = 24
-    ws.row_dimensions[7].height = 20
-    ws.row_dimensions[8].height = 20
+    ws.row_dimensions[7].height = 30
+    ws.row_dimensions[8].height = 26
 
-    fixed_headers = {
+    full_height_headers = {
         1: "STT",
         2: "Mã Nhân viên",
         3: "Họ và tên",
@@ -932,15 +932,8 @@ def _build_tong_cong_sheet(
         5: "Chi Nhánh",
         37: "TỔNG \nCỘNG",
         38: "Tổng Giờ Làm",
-        39: "Giờ OT",
-        40: "Giờ Ca Ngày",
-        41: "Giờ Ca Đêm",
-        42: "Tổng Giờ OT - Lễ",
-        43: "Giờ Ca Ngày - Lễ",
-        44: "Giờ Ca Đêm - Lễ",
-        45: "Ngày Nghỉ",
     }
-    for col_idx, label in fixed_headers.items():
+    for col_idx, label in full_height_headers.items():
         ltr = get_column_letter(col_idx)
         ws.merge_cells(f"{ltr}6:{ltr}8")
         c = ws.cell(row=6, column=col_idx, value=label)
@@ -962,12 +955,51 @@ def _build_tong_cong_sheet(
         dy.number_format = "dd"
         dy.alignment = Alignment(horizontal="center", vertical="center")
 
+    # Apply base dark-green header style to A..AL (rows 6-8) and AM..AS (rows 7-8)
     for r in (6, 7, 8):
-        for col_idx in range(1, 46):
+        max_c = 39 if r == 6 else 46
+        for col_idx in range(1, max_c):
             cell = ws.cell(row=r, column=col_idx)
             cell.fill = HEADER_FILL
             cell.font = HEADER_FONT
             cell.border = HEADER_BORDER
+
+    # Grouped banners on row 6 for AM:AS matching screenshot specification
+    banner_specs = [
+        (39, 41, "3 cột này sẽ bao gồm tất cả ngày đi làm", "BDD7EE"),
+        (42, 43, "GIỜ NGÀY LỄ", "C6E0B4"),
+        (44, 45, "GIỜ NGÀY NGHỈ CA (không cố định ngày)", "FCE4D6"),
+    ]
+    banner_font = Font(name="Arial", size=9, bold=True, color="1F2937")
+    for start_c, end_c, banner_label, bg_hex in banner_specs:
+        s_ltr, e_ltr = get_column_letter(start_c), get_column_letter(end_c)
+        ws.merge_cells(f"{s_ltr}6:{e_ltr}6")
+        bc = ws.cell(row=6, column=start_c, value=banner_label)
+        bc.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        b_fill = PatternFill("solid", fgColor=bg_hex)
+        for col_idx in range(start_c, end_c + 1):
+            c = ws.cell(row=6, column=col_idx)
+            c.fill = b_fill
+            c.font = banner_font
+            c.border = HEADER_BORDER
+
+    # Sub-headers merged across rows 7-8 for AM:AS (39..45)
+    red_header_font = Font(name="Arial", size=10, bold=True, color="FF6B6B")
+    summary_sub_headers = {
+        39: ("Giờ Ca Đêm", red_header_font),
+        40: ("Giờ Ca Ngày", red_header_font),
+        41: ("Giờ OT", red_header_font),
+        42: ("Giờ Ca Đêm -\nLễ", HEADER_FONT),
+        43: ("Giờ Ca Ngày - Lễ\n(bằng giờ ngày + giờ OT)", HEADER_FONT),
+        44: ("Giờ Ca Đêm -\nngày nghỉ ca\n(ngày nghỉ tuần)", HEADER_FONT),
+        45: ("Giờ Ca Ngày - ngày nghỉ ca\n(ngày nghỉ tuần)\n(bằng giờ ngày + giờ OT)", HEADER_FONT),
+    }
+    for col_idx, (label, h_font) in summary_sub_headers.items():
+        ltr = get_column_letter(col_idx)
+        ws.merge_cells(f"{ltr}7:{ltr}8")
+        c = ws.cell(row=7, column=col_idx, value=label)
+        c.font = h_font
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
     # Aggregate month_df per employee (preserving full-precision hours)
     dept_fill = PatternFill("solid", fgColor="D1E7DD")
@@ -1055,9 +1087,10 @@ def _build_tong_cong_sheet(
                     **{5 + d: hrs for d, hrs in erow["daily_hrs"].items() if 1 <= d <= 31},
                     37: f"=SUM(F{curr_row}:AJ{curr_row})",
                     38: erow["work_hrs"],
-                    39: erow["ot_hrs"],
+                    39: erow["night_hrs"],
                     40: erow["day_hrs"],
-                    41: erow["night_hrs"],
+                    41: erow["ot_hrs"],
+                    # AP:AS (42..45) left blank until holiday/non-fixed rest-day raw data is wired
                 }
                 for col_idx in range(1, 46):
                     c = ws.cell(row=curr_row, column=col_idx, value=vals.get(col_idx))
@@ -1122,7 +1155,7 @@ def _build_tong_cong_sheet(
     ws.cell(row=sig_row, column=30, value="Ngày …… tháng …… năm ……").font = BODY_FONT
 
     ws.freeze_panes = "F9"
-    col_widths = {1: 6, 2: 14, 3: 24, 4: 15, 5: 12, 37: 12, 38: 14, 39: 12, 40: 13, 41: 13, 42: 15, 43: 15, 44: 15, 45: 12}
+    col_widths = {1: 6, 2: 14, 3: 24, 4: 15, 5: 12, 37: 12, 38: 14, 39: 13, 40: 13, 41: 12, 42: 15, 43: 20, 44: 18, 45: 22}
     for col_idx in range(1, 46):
         ws.column_dimensions[get_column_letter(col_idx)].width = col_widths.get(col_idx, 5.5)
 

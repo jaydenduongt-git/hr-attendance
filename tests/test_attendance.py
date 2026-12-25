@@ -612,6 +612,10 @@ class ShiftPunchRulesTests(unittest.TestCase):
         self.assertIn("p.clock3_dt > p.ShiftEndDT", sql_text)
         self.assertIn("p.clock1_dt < p.ShiftStartDT", sql_text)
         self.assertIn("p.NextShiftStartDT = p.ShiftEndDT AND p.clock3_dt >= DATEADD(MINUTE, -90, p.ShiftEndDT)", sql_text)
+        # Same-day touching shift pairs (e.g. 11:00-18:00 + 18:00-22:00) pool punches and keep '4 Punches' flag
+        self.assertIn("CTE_TouchingMeta AS", sql_text)
+        self.assertIn("WHEN f.UseTouchBlock = 1 AND f.BlockTotal >= 4 THEN '4 Punches'", sql_text)
+        self.assertIn("WHEN f.UseTouchBlock = 1 AND f.BlockTotal IN (2, 3) THEN 'Paired Punches'", sql_text)
         # 2-punch first/last selection must check original TotalPunches > 2
         self.assertIn("c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2", sql_text)
         # Midnight +86400 rollover must guard against clamping inversions while preserving midnight OT

@@ -377,9 +377,30 @@ BEGIN
                            ELSE DATEADD(MINUTE, 300, s.ShiftEndDT) END, DATEADD(DAY, 1, CAST(s.attendanceDate AS DATETIME))) AS WindowEnd
         FROM CTE_Sequence s
     ),
+    CTE_TouchingMeta AS (
+        /* Pool punches across same-day touching shift pairs (e.g. 11:00-18:00 + 18:00-22:00)
+           so first->last span is paid with zero break deduction while keeping the '4 Punches' flag. */
+        SELECT w.*,
+               CASE WHEN w.shiftAssigned <> 'AUTO_10H' AND w.shiftAssigned NOT LIKE 'PHAT_SINH%'
+                         AND w.totalShiftsWorked = 2
+                         AND w.NextShiftStartDT = w.ShiftEndDT
+                         AND LEAD(w.attendanceDate) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) = w.attendanceDate
+                    THEN 1 ELSE 0 END AS IsTouchFirst,
+               CASE WHEN w.shiftAssigned <> 'AUTO_10H' AND w.shiftAssigned NOT LIKE 'PHAT_SINH%'
+                         AND w.totalShiftsWorked = 2
+                         AND w.PrevShiftEndDT = w.ShiftStartDT
+                         AND LAG(w.attendanceDate) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) = w.attendanceDate
+                    THEN 1 ELSE 0 END AS IsTouchSecond,
+               LAG(w.WindowStart) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) AS PrevWinStart,
+               LEAD(w.WindowEnd) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) AS NextWinEnd
+        FROM CTE_Windows w
+    ),
     CTE_RawPunches AS (
-        SELECT p.*, p4.clock1_raw, p4.clock2_raw, p4.clock3_raw, p4.clock4_raw, p4.last_raw, p4.clock1_dt, p4.clock2_dt, p4.clock3_dt, ISNULL(p4.TotalPunches, 0) AS TotalPunches
-        FROM CTE_Windows p
+        SELECT p.*, p4.clock1_raw, p4.clock2_raw, p4.clock3_raw, p4.clock4_raw, p4.last_raw, p4.clock1_dt, p4.clock2_dt, p4.clock3_dt, ISNULL(p4.TotalPunches, 0) AS TotalPunches,
+               bp.BlockFirstDT, bp.BlockLastDT, bp.BlockFirstTime, bp.BlockLastTime, ISNULL(bp.BlockTotal, 0) AS BlockTotal,
+               CASE WHEN p.IsTouchFirst = 1 THEN p.ShiftEndDT WHEN p.IsTouchSecond = 1 THEN p.ShiftStartDT END AS BlockBoundaryDT,
+               CASE WHEN p.IsTouchFirst = 1 THEN p.shiftEndTime WHEN p.IsTouchSecond = 1 THEN p.shiftStartTime END AS BlockBoundaryTime
+        FROM CTE_TouchingMeta p
         OUTER APPLY (
             SELECT TRY_CAST(MAX(CASE WHEN x.rn = 1 THEN x.GioCham END) AS TIME) AS clock1_raw,
                    TRY_CAST(MAX(CASE WHEN x.rn = 2 THEN x.GioCham END) AS TIME) AS clock2_raw,
@@ -410,9 +431,26 @@ BEGIN
                   )
             ) x
         ) p4
+        OUTER APPLY (
+            SELECT MIN(bc.GioCham) AS BlockFirstDT,
+                   MAX(bc.GioCham) AS BlockLastDT,
+                   TRY_CAST(MIN(bc.GioCham) AS TIME) AS BlockFirstTime,
+                   TRY_CAST(MAX(bc.GioCham) AS TIME) AS BlockLastTime,
+                   COUNT(*) AS BlockTotal
+            FROM #EmployeePunches bc
+            WHERE (p.IsTouchFirst = 1 OR p.IsTouchSecond = 1)
+              AND bc.deviceCode = p.deviceEmployeeCode
+              AND bc.GioCham > (CASE WHEN p.IsTouchFirst = 1 THEN p.WindowStart ELSE p.PrevWinStart END)
+              AND bc.GioCham <= (CASE WHEN p.IsTouchFirst = 1 THEN p.NextWinEnd ELSE p.WindowEnd END)
+        ) bp
     ),
     CTE_Culled AS (
         SELECT p.*,
+               CASE WHEN (p.IsTouchFirst = 1 OR p.IsTouchSecond = 1)
+                         AND p.BlockTotal >= 2
+                         AND p.BlockFirstDT < p.BlockBoundaryDT
+                         AND p.BlockLastDT > p.BlockBoundaryDT
+                    THEN 1 ELSE 0 END AS UseTouchBlock,
                CASE WHEN p.TotalPunches = 3 AND p.NextShiftStartDT IS NOT NULL
                          AND (
                              (p.clock3_dt > p.ShiftEndDT AND DATEDIFF(SECOND, p.ShiftEndDT, p.clock3_dt) > DATEDIFF(SECOND, p.clock3_dt, p.NextShiftStartDT))
@@ -430,16 +468,26 @@ BEGIN
     CTE_FinalPunches AS (
         SELECT c.*,
                spr.expectedPunches,
-               CASE WHEN c.HasNext = 1 THEN c.clock1_raw WHEN c.HasPrev = 1 THEN c.clock2_raw ELSE c.clock1_raw END AS c1,
-               CASE WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2 THEN c.last_raw
+               CASE WHEN c.UseTouchBlock = 1 AND c.IsTouchFirst = 1 THEN c.BlockFirstTime
+                    WHEN c.UseTouchBlock = 1 AND c.IsTouchSecond = 1 THEN c.BlockBoundaryTime
+                    WHEN c.HasNext = 1 THEN c.clock1_raw WHEN c.HasPrev = 1 THEN c.clock2_raw ELSE c.clock1_raw END AS c1,
+               CASE WHEN c.UseTouchBlock = 1 AND c.IsTouchFirst = 1 THEN c.BlockBoundaryTime
+                    WHEN c.UseTouchBlock = 1 AND c.IsTouchSecond = 1 THEN c.BlockLastTime
+                    WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2 THEN c.last_raw
                     WHEN c.HasNext = 1 THEN c.clock2_raw WHEN c.HasPrev = 1 THEN c.clock3_raw ELSE c.clock2_raw END AS c2,
-               CASE WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2 THEN NULL
+               CASE WHEN c.UseTouchBlock = 1 THEN NULL
+                    WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2 THEN NULL
                     WHEN c.HasNext = 1 THEN NULL WHEN c.HasPrev = 1 THEN c.clock4_raw ELSE c.clock3_raw END AS c3,
-               CASE WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2 THEN NULL
+               CASE WHEN c.UseTouchBlock = 1 THEN NULL
+                    WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2 THEN NULL
                     WHEN c.HasNext = 1 THEN NULL WHEN c.HasPrev = 1 THEN NULL ELSE c.clock4_raw END AS c4,
-               CASE WHEN c.HasNext = 1 OR c.HasPrev = 1 THEN 2 ELSE c.TotalPunches END AS cTotal,
-               CASE WHEN c.HasPrev = 1 THEN c.clock2_dt ELSE c.clock1_dt END AS c1_dt,
-               CASE WHEN c.HasNext = 1 THEN c.clock2_dt WHEN c.HasPrev = 1 THEN c.clock3_dt ELSE c.clock3_dt END AS c3_dt
+               CASE WHEN c.UseTouchBlock = 1 THEN c.BlockTotal
+                    WHEN c.HasNext = 1 OR c.HasPrev = 1 THEN 2 ELSE c.TotalPunches END AS cTotal,
+               CASE WHEN c.UseTouchBlock = 1 AND c.IsTouchFirst = 1 THEN c.BlockFirstDT
+                    WHEN c.UseTouchBlock = 1 AND c.IsTouchSecond = 1 THEN c.BlockBoundaryDT
+                    WHEN c.HasPrev = 1 THEN c.clock2_dt ELSE c.clock1_dt END AS c1_dt,
+               CASE WHEN c.UseTouchBlock = 1 THEN NULL
+                    WHEN c.HasNext = 1 THEN c.clock2_dt WHEN c.HasPrev = 1 THEN c.clock3_dt ELSE c.clock3_dt END AS c3_dt
         FROM CTE_Culled c
         OUTER APPLY (
             SELECT TOP 1 r.expectedPunches
@@ -462,6 +510,8 @@ BEGIN
            CASE WHEN f.shiftEndTime IS NOT NULL AND CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END > f.shiftEndTime AND ISNULL(f.allowCheckOutLate, 0) <> 1 THEN f.shiftEndTime ELSE CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END END,
            CASE WHEN f.totalShiftsWorked > 2 AND f.shiftAssigned NOT LIKE 'PHAT_SINH%' THEN '> 2 Shifts'
                 WHEN f.NextShiftStartDT < f.ShiftEndDT OR f.PrevShiftEndDT > f.ShiftStartDT THEN 'Overlapping Shifts'
+                WHEN f.UseTouchBlock = 1 AND f.BlockTotal >= 4 THEN '4 Punches'
+                WHEN f.UseTouchBlock = 1 AND f.BlockTotal IN (2, 3) THEN 'Paired Punches'
                 WHEN f.shiftAssigned <> 'AUTO_10H' AND f.shiftAssigned NOT LIKE 'PHAT_SINH%' AND f.expectedPunches IS NOT NULL AND f.cTotal > f.expectedPunches THEN 'Excess Punches'
                 WHEN f.cTotal >= 4 THEN '4 Punches'
                 WHEN f.cTotal = 3 THEN CASE WHEN ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT)) THEN 'Missed Mid-Shift Punch' ELSE 'Missed Final Clock Out' END

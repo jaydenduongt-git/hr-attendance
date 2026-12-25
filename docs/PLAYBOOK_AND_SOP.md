@@ -66,7 +66,7 @@ dbo.tbl_ShiftPunchRules                                                       |
    - **Duplicates:** If the same `(employee, date, shift)` appears twice in `Reviewed`, the **later** row wins and the earlier one is logged in `Sync Errors`.
    - **Employee-Day Holdback:** If **any** row for an `(employee, date)` fails validation, **all** rows for that employee-day are held back until fixed.
    - **Deleting / Changing Shifts:** Deleting a row or changing a shift code in `Reviewed` does **not** remove the old approved row from SQL by default. To soft-delete omitted shifts for represented employee-days, run `ingestReviewedToMssql` with `--allow-soft-delete` (add `--force` if `> 300` rows).
-   - **Driver `_TX_` Auto-Allowances:** Shifts containing `_TX_` automatically get early check-in / late check-out allowances.
+   - **Driver `_TX_` Flags:** Shifts containing `_TX_` honor the `allowCheckInEarly` / `allowCheckOutLate` values entered in Google Sheets (no automatic override to `1/1`).
 
 ---
 
@@ -81,21 +81,26 @@ dbo.tbl_ShiftPunchRules                                                       |
      - **Gap `<= 120m` (back-to-back):** `WindowStart = ShiftStartDT - 60m`, `WindowEnd = ShiftEndDT + 60m`.
    - **Example (`PMK00034`, `12-05` → `12-06`):** Shift ends `22:00` on `12-05` and next shift starts `03:00` on `12-06` (`300m <= 600m`). Midpoint = `00:30` on `12-06`. A `22:00:20` checkout on `12-05` stays strictly in `12-05` instead of leaking into `12-06`.
 
-2. **3-Punch Neighbor Culling (`HasNext` / `HasPrev`) & 2-Punch First/Last Pairing:**
+2. **Unified Option C Burst Debounce (`900s`), 3-Punch Culling & Flag-Aware Outer Selection:**
    - When `TotalPunches = 3` and a neighboring shift exists, `HasNext = 1` drops `clock3` only if `clock3_dt > ShiftEndDT` and it is **strictly closer to `NextShiftStartDT` than to `ShiftEndDT`** (or `>= ShiftEndDT - 90m` when `NextShiftStartDT = ShiftEndDT`). `HasPrev` is symmetric.
-   - If `HasNext = 0 AND HasPrev = 0` and `expectedPunches = 2` with `TotalPunches > 2`, pairing takes **first punch (`clock1_raw`) → last punch (`last_raw`)** and flags **`Excess Punches`** (`Dư Lần Chấm Công`, `Exception Review = 1`).
-   - **Example (`PMK00016`, `12-03`):** `CN2_KH_CA3` (`03:30–07:30`, next shift `CA4` at `11:00`) had 3 punches: `03:23:54`, `03:29:39` *(double-tap)*, `07:42:03`. Since `07:42:03` is 12m after `CA3` and 3h18m before `CA4`, `HasNext = 0`, so `CA3` pairs `03:23:54 → 07:42:03` (`4.20h`) instead of discarding `07:42:03`.
+   - For non-`AUTO_10H`, non-`PHAT_SINH%`, non-touching shifts with `expectedPunches IN (2, 4)`, `HasNext = 0 AND HasPrev = 0`, and `TotalPunches > expectedPunches` (using the same detached pre-shift filter as `CTE_RawPunches`), punches in `(WindowStart, WindowEnd]` are clustered by `> 900s` (15m):
+     - **IN cluster (`in_cid`):** latest cluster with `c_min <= ShiftStartDT` (fallback cluster `1`). Tap: `c_min` if `allowCheckInEarly = 1`, else closest to `ShiftStartDT`.
+     - **OUT cluster (`out_cid`):** earliest cluster `> in_cid` with `c_max >= ShiftEndDT` **within `<= 60m` after `ShiftEndDT` when `allowCheckOutLate = 0`** (unrestricted inside window when `allowCheckOutLate = 1`); falls back to last eligible cluster `> in_cid`. Tap: `c_max` if `allowCheckOutLate = 1`, else closest to `ShiftEndDT`. No `+120m` override on the unified `expectedPunches = 2` path.
+     - **Middle clusters (`expectedPunches = 4`):** paired conservatively (earliest OUT / latest IN) **only when exactly `2` middle clusters exist** (`4 Punches`). Otherwise, IN/OUT are still preserved (never drops trailing OUT) and the row stays flagged `Excess Punches` (`BR-00.2 FAIL`).
+   - **Examples:**
+     - `PMK00016` `12-03` (`CN2_KH_CA3`, 3 punches): `HasNext = 0`, pairs `03:23:54 → 07:42:03` (`4.20h`).
+     - `PMK00165` `12-19` (`CN2_XLDH_CA3`, `09:00–18:00`, `exp=4`, `early=0, late=0`, 5 clusters): picks `08:55:58→09:00:00`, `11:30:16`, `12:29:25`, `18:00:13→18:00:00` = **`481m` (`8.02h`, `4 Punches`)**.
 
-3. **Schedule Clamping & Midnight Rollover Guard:**
-   - `clock1Adj` clamps up to `shiftStartTime` unless `allowCheckInEarly = 1`; final checkout (`clock2Adj` or `clock4Adj`) clamps down to `shiftEndTime` unless `allowCheckOutLate = 1`.
-   - `+86400s` (midnight rollover) applies **only** when `clock2Adj < clock1Adj` and either: (a) the shift crosses midnight (`shiftEndTime < shiftStartTime`), (b) `AUTO_10H` (`shiftStartTime IS NULL`), or (c) **raw** `clock2 < clock1` with wrapped duration `<= 57,600s` (`16h`). Otherwise, inverted clamped punches evaluate to **`0`** instead of `~24h`.
+3. **Schedule Clamping (`DATETIME`) & Symmetric Midnight Rollover Guard:**
+   - `clock1Adj` clamps up to `shiftStartTime` using **full `DATETIME`** (`f.c1_dt < f.ShiftStartDT`) unless `allowCheckInEarly = 1`; final checkout (`clock2Adj` or `clock4Adj`) clamps down to `shiftEndTime` using `c2_dt > ShiftEndDT` / `c4_dt > ShiftEndDT` unless `allowCheckOutLate = 1`.
+   - For 4-punch shifts (`clock1..clock4` all present), both `p1_a`/`p2_a` **and** `p1_r`/`p2_r` guard `+86400s` rollover with `(shiftEndTime < shiftStartTime OR shiftStartTime IS NULL)`. For 2-punch shifts, `+86400s` applies when the shift crosses midnight, `shiftStartTime IS NULL`, or raw `clock2 < clock1` with wrapped duration `<= 57,600s` (`16h`). Otherwise, inverted clamped punches evaluate to **`0`** instead of `~24h`.
    - **Examples:**
      - *Legitimate midnight OT:* `12:00–22:00` clocking out at `02:55:13` (`clock2 < clock1`, `14.92h <= 16h`) → **`895` min** preserved.
      - *Clamping inversion:* `03:23:54 → 03:29:39` on a `03:30–07:30` shift clamps to `03:30:00 → 03:29:39` (`clock2 >= clock1` raw) → **`0` min** (never `1,440` min).
 
-4. **4-Punch Continuous Span (Paid Lunch) & Invalid Punch States:**
-   - 4-punch shifts count the continuous span **`clock1 → clock4`** (working through lunch — no mid-shift break deduction), while keeping all 4 punches visible in `Daily Detail`.
-   - `No Punch`, `Missed Clock In`, `Missed Clock Out`, `Missed Final Clock Out`, `> 2 Shifts`, and `Overlapping Shifts` (same-day or cross-day) set `isValid = 0` (`0` minutes) until resolved by HR. *(Consecutive shifts without a mid-day handover punch like `PMK00146` on `12-02` & `12-04` will fail with `Missed Clock Out`/`In` unless a handover punch exists or HR approves a single combined shift.)*
+4. **4-Punch Split Intervals (Real Unpaid Break) & Invalid Punch States:**
+   - 4-punch shifts split work into **`[clock1 → clock2] + [clock3 → clock4]`** (subtracting the actual mid-shift break rather than paying continuously through lunch).
+   - `No Punch`, `Missed Clock In`, `Missed Clock Out`, `Missed Final Clock Out`, `> 2 Shifts`, and `Overlapping Shifts` (same-day or cross-day) set `isValid = 0` (`0` minutes) until resolved by HR. *(Same-day touching 2-shift pairs with `gap = 0` deduct a fixed `60m` break per `BR-01`; gapped pairs with `BlockTotal = 2` and `S1.late = 1 AND S2.early = 1` bridge the gap with no deduction per `BR-01.3`.)*
 
 5. **Ad-Hoc Callback Sessions (`Ca Phát Sinh`, `007_adhoc_sessions.sql`):**
    - Unallocated punch pairs (`>= 30` min) outside scheduled shift windows are recorded in `dbo.tbl_AttendanceExtraShiftCandidate`, surfaced in `Prelim Review` (`[Ca Phát Sinh]`, `Exception Review = 1`), and queued to `Sheet1` as `PHAT_SINH_HHMM`.
@@ -107,7 +112,7 @@ dbo.tbl_ShiftPunchRules                                                       |
    - On any day they have a punch in `dbo.CheckInOut` (inside the shift window on scheduled days, or any punch on unscheduled `AUTO_10H` days `[00:00, 24:00)`), they receive **600 minutes** (480 regular day + 120 OT, `1.00` Công, `nightMinutesAdj = 0`).
    - **Example (`PMK00018`, `12-01`):** Punches `04:45:01 → 15:59:03` (`11.23h` actual) → paid **`10.00h` (`600` min)** per flat-10h driver rule.
 2. **Driver Shifts (`%TX%`):**
-   - Any `%TX%` shift with at least one punch (excluding `No Punch`) and daily total `< 600` minutes is topped up to **600 minutes** (480 regular + 120 OT, `1.00` Công) on `LongestShiftSeq = 1` (the employee's longest shift that day).
+   - Any `%TX%` shift with **`DailyRawPunchCount >= 4`** and daily total `< 600` minutes is topped up to **600 minutes** (480 regular + 120 OT, `1.00` Công) on `LongestShiftSeq = 1`. Days with `< 4` raw punches pay actual worked time (no `600m` floor), and `%TX%` honors the Google Sheet `allowCheckInEarly` / `allowCheckOutLate` flags.
 3. **Daily Bucket Split:**
    - Regular: first `480` minutes (`8h`); OT: minutes `> 480`; Night: `22:00`–`06:00`; `Công = ROUND(MIN(1.00, dailyMins / 480.0), 2)`.
 

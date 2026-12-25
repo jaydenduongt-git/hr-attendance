@@ -4,19 +4,20 @@ Attendance schedule extraction (Gemini OCR), daily Google Sheets review sync, an
 
 ## Structure
 
-- `sql/ddl/` — Idempotent SQL Server table definitions (`001_weekly_pic_extract.sql` .. `007_adhoc_sessions.sql`)
-- `sql/procedures/` — `usp_RefreshAttendancePayroll.sql`, `usp_GetAttendanceReport.sql`, and `usp_PayrollPeriodLifecycle.sql`
+- `sql/ddl/` — Idempotent SQL Server table definitions (`001_weekly_pic_extract.sql` .. `009_extra_shift_flag.sql`)
+- `sql/procedures/` — `usp_RefreshAttendancePayroll.sql` (Option C unified `900s` burst-debounced flag-aware punch selection, `BR-00..BR-03` rule trace, `DATETIME` clamps, `<= 60m` `late=0` OUT cap), `usp_GetAttendanceReport.sql`, and `usp_PayrollPeriodLifecycle.sql`
 - `sql/reports/` — `final_attendance_payroll.sql`
 - `src/common.py` — Shared text normalization, `RunLog` (PostgreSQL `masterRun`), and SQL Server engine helpers
 - `src/extractScheduleFromPic.py` — Weekly schedule image OCR -> `dbo.tbl_weeklyAttendancePicExtract`
 - `src/syncDailyReviewGsheet.py` — Daily schedule review sync -> Google Sheets (`Sheet1`, `Prelim Review`)
 - `src/syncShiftPunchRules.py` — SCD Type 2 sync of `'Ca Lam Viec'` shift punch rules -> `dbo.tbl_ShiftPunchRules`
 - `src/ingestReviewedToMssql.py` — Reviewed schedule sync -> `dbo.tbl_attendanceSchedDailyApproved` + `FINAL` payroll SP
-- `src/exportPayrollReport.py` — Formatted multi-tab Excel payroll report (`Summary by Employee`, `Detail by Employee`, `Tổng Công`, `Daily Detail`, `Action Items`, `Dashboard`, plus hidden `Quy Tắc Nghiệp Vụ`)
+- `src/exportPayrollReport.py` — Formatted multi-tab Excel payroll report (`Summary by Employee`, `Detail by Employee`, `Tổng Công`, `Daily Detail`, `Action Items`, `Dashboard`, `Rule Trace`, plus hidden `Quy Tắc Nghiệp Vụ`)
 - `src/runAttendanceDaily.py` — Flexible daily orchestrator (`--phase morning|evening|all`)
 - `ops/launchd/` — macOS `launchd` templates (`08:30` morning, `17:30` evening)
 - `tests/` — Unit tests (`make check`)
 - `docs/PLAYBOOK_AND_SOP.md` — Complete training playbook, business rules, month-close SOP, and troubleshooting runbook
+- `docs/BRD_VA_HUONG_DAN_REVIEW_HR.md` — Vietnamese BRD, changelog of all 14 fixes (`417b273..80c0af8`), and HR `Reviewed` tab guide
 
 ## Setup & Verification
 

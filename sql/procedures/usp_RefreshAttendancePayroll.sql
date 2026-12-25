@@ -783,8 +783,14 @@ BEGIN
     FROM dbo.stg_AttendanceTimeCalcs r;
 
     /* 5. STAGE: FINAL ATTENDANCE PAYROLL BUILD (SHARED ACROSS PRELIM & FINAL) */
-    ;WITH CTE_DailyFlags AS (
+    ;WITH CTE_DailyPunchCounts AS (
+        SELECT deviceCode, CAST(GioCham AS DATE) AS punchDate, COUNT(*) AS rawPunchCount
+        FROM #EmployeePunches
+        GROUP BY deviceCode, CAST(GioCham AS DATE)
+    ),
+    CTE_DailyFlags AS (
         SELECT d.*,
+               ISNULL(dpc.rawPunchCount, 0) AS DailyRawPunchCount,
                SUM(d.RowTotalWorkingTimeAdj) OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS DailyTotalTimeAdj,
                SUM(d.RowTotalWorkingTimeRaw) OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS DailyTotalTimeRaw,
                MAX(CASE WHEN d.punchStatusFlag <> 'No Punch' OR d.clock1 IS NOT NULL THEN 1 ELSE 0 END)
@@ -822,6 +828,9 @@ BEGIN
                             d.RowTotalWorkingTimeAdj DESC, d.clock1Adj ASC, d.attendanceRowId ASC
                ) AS LongestShiftSeq
         FROM dbo.stg_AttendanceDailyCumulative d
+        LEFT JOIN CTE_DailyPunchCounts dpc
+            ON dpc.deviceCode = d.deviceEmployeeCode
+           AND dpc.punchDate = d.attendanceDate
     ),
     CTE_BreakFlagged AS (
         SELECT f.*,
@@ -851,7 +860,7 @@ BEGIN
                    WHEN f.IsFixed10hEmp = 1 AND f.HasAnyPunch = 1 THEN CASE WHEN f.LongestShiftSeq = 1 THEN 600 ELSE 0 END
                    WHEN f.IsTouchingBreakDay = 1 AND f.LongestShiftSeq = 1
                        THEN CASE WHEN f.RowTotalWorkingTimeAdj >= f.TouchBreakDeductMin THEN f.RowTotalWorkingTimeAdj - f.TouchBreakDeductMin ELSE 0 END
-                   WHEN f.HasTxShift = 1 AND f.HasAnyPunch = 1 AND f.DailyTotalTimeAdj < 600
+                   WHEN f.HasTxShift = 1 AND f.DailyRawPunchCount >= 4 AND f.DailyTotalTimeAdj < 600
                        THEN f.RowTotalWorkingTimeAdj + CASE WHEN f.LongestShiftSeq = 1 THEN 600 - f.DailyTotalTimeAdj ELSE 0 END
                    ELSE f.RowTotalWorkingTimeAdj
                END AS EffRowTotalAdj,
@@ -859,7 +868,7 @@ BEGIN
                    WHEN f.IsFixed10hEmp = 1 AND f.HasAnyPunch = 1 THEN CASE WHEN f.LongestShiftSeq = 1 THEN 600 ELSE 0 END
                    WHEN f.IsTouchingBreakDay = 1 AND f.LongestShiftSeq = 1
                        THEN CASE WHEN f.RowTotalWorkingTimeRaw >= f.TouchBreakDeductMin THEN f.RowTotalWorkingTimeRaw - f.TouchBreakDeductMin ELSE 0 END
-                   WHEN f.HasTxShift = 1 AND f.HasAnyPunch = 1 AND f.DailyTotalTimeRaw < 600
+                   WHEN f.HasTxShift = 1 AND f.DailyRawPunchCount >= 4 AND f.DailyTotalTimeRaw < 600
                        THEN f.RowTotalWorkingTimeRaw + CASE WHEN f.LongestShiftSeq = 1 THEN 600 - f.DailyTotalTimeRaw ELSE 0 END
                    ELSE f.RowTotalWorkingTimeRaw
                END AS EffRowTotalRaw,
@@ -867,7 +876,7 @@ BEGIN
                    WHEN f.IsFixed10hEmp = 1 AND f.HasAnyPunch = 1 THEN CASE WHEN f.LongestShiftSeq = 1 THEN 600 ELSE 0 END
                    WHEN f.IsTouchingBreakDay = 1 AND f.LongestShiftSeq = 1
                        THEN CASE WHEN f.RowDayMinutesAdj >= f.TouchBreakDeductMin THEN f.RowDayMinutesAdj - f.TouchBreakDeductMin ELSE 0 END
-                   WHEN f.HasTxShift = 1 AND f.HasAnyPunch = 1 AND f.DailyTotalTimeAdj < 600
+                   WHEN f.HasTxShift = 1 AND f.DailyRawPunchCount >= 4 AND f.DailyTotalTimeAdj < 600
                        THEN f.RowDayMinutesAdj + CASE WHEN f.LongestShiftSeq = 1 THEN 600 - f.DailyTotalTimeAdj ELSE 0 END
                    ELSE f.RowDayMinutesAdj
                END AS EffRowDayBaseAdj,
@@ -875,7 +884,7 @@ BEGIN
                    WHEN f.IsFixed10hEmp = 1 AND f.HasAnyPunch = 1 THEN CASE WHEN f.LongestShiftSeq = 1 THEN 600 ELSE 0 END
                    WHEN f.IsTouchingBreakDay = 1 AND f.LongestShiftSeq = 1
                        THEN CASE WHEN f.RowDayMinutesRaw >= f.TouchBreakDeductMin THEN f.RowDayMinutesRaw - f.TouchBreakDeductMin ELSE 0 END
-                   WHEN f.HasTxShift = 1 AND f.HasAnyPunch = 1 AND f.DailyTotalTimeRaw < 600
+                   WHEN f.HasTxShift = 1 AND f.DailyRawPunchCount >= 4 AND f.DailyTotalTimeRaw < 600
                        THEN f.RowDayMinutesRaw + CASE WHEN f.LongestShiftSeq = 1 THEN 600 - f.DailyTotalTimeRaw ELSE 0 END
                    ELSE f.RowDayMinutesRaw
                END AS EffRowDayBaseRaw,
@@ -890,7 +899,7 @@ BEGIN
                CASE
                    WHEN f.IsFixed10hEmp = 1 AND f.HasAnyPunch = 1 THEN 600
                    WHEN f.IsTouchingBreakDay = 1 THEN f.DailyTotalTimeAdj - f.TouchBreakDeductMin
-                   WHEN f.HasTxShift = 1 AND f.HasAnyPunch = 1 AND f.DailyTotalTimeAdj < 600 THEN 600
+                   WHEN f.HasTxShift = 1 AND f.DailyRawPunchCount >= 4 AND f.DailyTotalTimeAdj < 600 THEN 600
                    ELSE f.DailyTotalTimeAdj
                END AS EffDailyTotalTimeAdj
         FROM CTE_BreakFlagged f

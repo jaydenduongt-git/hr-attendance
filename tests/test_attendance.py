@@ -55,6 +55,29 @@ class ReviewedToSqlParsingTests(unittest.TestCase):
         self.assertEqual(self.mod.to_bit(""), 0)
         self.assertIsNone(self.mod.to_bit("MAYBE"))
 
+    def test_tx_shift_keeps_sheet_early_late_flags(self) -> None:
+        rows = [
+            (
+                2,
+                {
+                    "Mã Nhân Viên": "PMK00023",
+                    "Tên Nhân Viên": "Driver A",
+                    "Tên Thường gọi": "A",
+                    "Ngày Làm Việc": "2026-12-07",
+                    "Ca Làm Việc": "CN1_TX_CA1",
+                    "Cho Phép Vào Sớm": "0",
+                    "Cho Phép Về Trễ": "0",
+                    "Người Cập Nhật": "HR",
+                    "Người Duyệt": "",
+                    "Ghi Chú": "",
+                },
+            ),
+        ]
+        df, problems, _ = self.mod.parse_rows(rows, {"CN1_TX_CA1"}, window_all=True)
+        self.assertEqual(problems, [])
+        self.assertEqual(int(df.iloc[0]["allowCheckInEarly"]), 0)
+        self.assertEqual(int(df.iloc[0]["allowCheckOutLate"]), 0)
+
     def test_parse_rows_holds_back_invalid_employee_day(self) -> None:
         rows = [
             (
@@ -644,6 +667,9 @@ class ShiftPunchRulesTests(unittest.TestCase):
         self.assertIn("DATEDIFF(SECOND, o.clock1Adj, COALESCE(o.clock4Adj, o.clock2Adj)) + 86400 <= 57600", sql_text)
         # 4-punch paid lunch: continuous clock1 -> clock4 span
         self.assertIn("0 AS p2_a,", sql_text)
+        # %TX% 10h floor requires >= 4 raw punches (2-punch days pay actual time)
+        self.assertIn("CTE_DailyPunchCounts AS", sql_text)
+        self.assertIn("f.HasTxShift = 1 AND f.DailyRawPunchCount >= 4 AND f.DailyTotalTimeAdj < 600", sql_text)
         # Fixed 10h override for PMK00018/PMK00062 restored
         self.assertIn("CASE WHEN d.employeeNum IN ('PMK00018', 'PMK00062') THEN 1 ELSE 0 END AS IsFixed10hEmp", sql_text)
         # Cross-day shift sequencing via #ShiftEdges with nullable attendanceRowId and 600-min neighbor cap

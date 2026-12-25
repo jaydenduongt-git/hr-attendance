@@ -46,7 +46,6 @@ if SYNC_DAYS < 0 or MAX_SOFT_DELETE < 0 or SQL_CONNECT_TIMEOUT <= 0 or SQL_LOCK_
 
 TARGET = "dbo.tbl_attendanceSchedDailyApproved"
 SHIFT_TABLE = "dbo.CaLamViecNew"
-SPECIAL_SHIFT_MARK = "_TX_"
 APP_LOCK_RESOURCE = "PMK:attendanceReviewedToSql:dbo.tbl_attendanceSchedDailyApproved"
 
 SHEET_TO_FIELD = {
@@ -276,9 +275,6 @@ def parse_rows(rows: list, valid_shifts: set[str], window_all: bool):
                 blocked.add((employee, day))
             stats["invalid_rows"] += 1
             continue
-
-        if SPECIAL_SHIFT_MARK in shift:
-            early = late = 1
 
         key = (employee, day, shift)
         if key in good:

@@ -670,9 +670,15 @@ class ShiftPunchRulesTests(unittest.TestCase):
         self.assertIn("DATEDIFF(SECOND, p.clock3Adj, p.clock4Adj)", sql_text)
         self.assertIn("END AS p2_a,", sql_text)
         self.assertIn("END AS p2_r,", sql_text)
-        # Hybrid non-destructive punch debounce (15m=900s clusters) + BR-00.2 audit trace + 4-punch clamping rollover guard + >16h BR-00.1 check
-        self.assertIn("DATEDIFF(SECOND, s.prev_dt, s.GioCham) > 900", sql_text)
-        self.assertIn("HAVING COUNT(DISTINCT cl.clusterId) = 4", sql_text)
+        # Option C unified non-destructive punch debounce (15m=900s clusters) + flag-aware outer selection + DATETIME clock1Adj clamp + symmetric rollover guards
+        self.assertIn("DATEDIFF(SECOND, x.prev_dt, x.GioCham) > 900", sql_text)
+        self.assertIn("COALESCE(MAX(CASE WHEN agg.c_min <= agg.shift_start_dt THEN agg.clusterId END) OVER (), 1) AS in_cid", sql_text)
+        self.assertIn("MIN(CASE WHEN b1.clusterId > b1.in_cid AND b1.c_max >= b1.shift_end_dt THEN b1.clusterId END) OVER ()", sql_text)
+        self.assertIn("WHEN db4.hasUni = 1 AND spr.expectedPunches = 4 AND db4.midCnt = 2 THEN 4", sql_text)
+        self.assertIn("ep.PrevPunchDT IS NOT NULL AND ep.PrevPunchDT <= c.WindowStart", sql_text)
+        self.assertIn("AND f.c1_dt IS NOT NULL AND f.c1_dt < f.ShiftStartDT", sql_text)
+        self.assertIn("THEN CASE WHEN p.clock2 < p.clock1 THEN CASE WHEN (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL) THEN DATEDIFF(SECOND, p.clock1, p.clock2) + 86400 ELSE 0 END", sql_text)
+        self.assertIn("THEN CASE WHEN p.clock4 < p.clock3 THEN CASE WHEN (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL) THEN DATEDIFF(SECOND, p.clock3, p.clock4) + 86400 ELSE 0 END", sql_text)
         self.assertIn("'BR-00.2'", sql_text)
         self.assertIn("p.clock2 < p.clock1 AND (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL)", sql_text)
         self.assertIn("WHEN d.finalMin > 960 AND d.isFixed10h = 0 THEN 'FAIL'", sql_text)

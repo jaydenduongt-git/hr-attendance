@@ -1,7 +1,7 @@
 PYTHON ?= $(shell test -x .venv/bin/python && echo .venv/bin/python || echo python3)
 RUFF ?= $(shell command -v ruff 2>/dev/null || echo ../data-platform/ingestion/pmk_dw_preprod/.venv/bin/ruff)
 
-.PHONY: lint test check sync-skills pic-extract drive-extract daily-morning daily-evening daily export-november local-pic-extract local-daily local-report local-discrepancy
+.PHONY: lint test check dq-check sync-skills pic-extract drive-extract daily-morning daily-evening daily export-november local-pic-extract local-daily local-report local-discrepancy
 
 lint:
 	"$(RUFF)" check --config ruff.toml src tests
@@ -11,6 +11,9 @@ test:
 	"$(PYTHON)" -m unittest discover -s tests -v
 
 check: lint test
+
+dq-check:
+	"$(PYTHON)" -m src.checkDataQuality $(if $(START),--start $(START),) $(if $(END),--end $(END),) $(if $(filter 1 true,$(STRICT)),--strict,)
 
 pic-extract:
 	"$(PYTHON)" -m src.extractScheduleFromPic

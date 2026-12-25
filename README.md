@@ -14,6 +14,7 @@ Attendance schedule extraction (Gemini OCR), daily Google Sheets review sync, an
 - `src/ingestReviewedToMssql.py` — Reviewed schedule sync -> `dbo.tbl_attendanceSchedDailyApproved` + `FINAL` payroll SP
 - `src/exportPayrollReport.py` — Formatted multi-tab Excel payroll report (`Summary by Employee`, `Detail by Employee`, `Tổng Công`, `Daily Detail`, `Action Items`, `Dashboard`, `Rule Trace`, plus hidden `Quy Tắc Nghiệp Vụ`)
 - `src/runAttendanceDaily.py` — Flexible daily orchestrator (`--phase morning|evening|all`)
+- `src/checkDataQuality.py` — Read-only completeness & accuracy scorecard (`make dq-check`, add `STRICT=1` for month-end lock gate)
 - `ops/launchd/` — macOS `launchd` templates (`08:30` morning, `17:30` evening)
 - `tests/` — Unit tests (`make check`)
 - `docs/PLAYBOOK_AND_SOP.md` — Complete training playbook, business rules, month-close SOP, and troubleshooting runbook

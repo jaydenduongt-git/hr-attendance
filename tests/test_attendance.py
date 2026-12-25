@@ -762,6 +762,43 @@ class ShiftPunchRulesTests(unittest.TestCase):
         self.assertNotIn("DELETE FROM dbo.CheckInOut", sp_sql)
         self.assertNotIn("INSERT INTO dbo.CheckInOut", sp_sql)
 
+    def test_data_quality_scorecard_evaluator(self) -> None:
+        from src.checkDataQuality import evaluate_scorecard
+
+        base_ok = {
+            "checksums": [{"periodMonth": "2026-11-01", "integrityStatus": "OK"}],
+            "mita_count": 100,
+            "eff_count": 100,
+            "applied_punch_overrides": 0,
+            "dup_groups": 0,
+            "neg_rows": 0,
+            "gt16h_rows": 0,
+            "null_identity_rows": 0,
+            "br001_fail": 0,
+            "br002_fail": 0,
+            "br031_fail": 0,
+            "final_sum": 5000,
+            "adj_sum": 0,
+            "payable_sum": 5000,
+            "lag_days": [],
+        }
+        rows, code = evaluate_scorecard(base_ok)
+        self.assertEqual(code, 0)
+        self.assertTrue(all(lvl == "PASS" for lvl, _, _ in rows))
+
+        # Warnings pass normally but fail in --strict lock-gate mode
+        warn_snap = {**base_ok, "br002_fail": 1, "lag_days": [{"dt": "2026-12-23", "final_rows": 1, "prelim_rows": 71}]}
+        _, code_normal = evaluate_scorecard(warn_snap, strict=False)
+        _, code_strict = evaluate_scorecard(warn_snap, strict=True)
+        self.assertEqual(code_normal, 0)
+        self.assertEqual(code_strict, 2)
+
+        # Hard integrity failures always exit 2
+        fail_snap = {**base_ok, "final_sum": 4999}
+        fail_rows, code_fail = evaluate_scorecard(fail_snap)
+        self.assertEqual(code_fail, 2)
+        self.assertIn(("FAIL", "PAYABLE_PARITY", "Final(4999)+Adj(0) != Payable(5000)"), fail_rows)
+
     def test_parse_extra_rows_approves_multiple_and_isolates_errors(self) -> None:
         from src.ingestReviewedToMssql import parse_extra_rows, parse_rows
 

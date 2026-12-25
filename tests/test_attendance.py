@@ -665,8 +665,11 @@ class ShiftPunchRulesTests(unittest.TestCase):
         # Midnight +86400 rollover must guard against clamping inversions while preserving midnight OT
         self.assertIn("DATEDIFF(SECOND, p.clock1Adj, COALESCE(p.clock4Adj, p.clock2Adj)) + 86400 <= 57600", sql_text)
         self.assertIn("DATEDIFF(SECOND, o.clock1Adj, COALESCE(o.clock4Adj, o.clock2Adj)) + 86400 <= 57600", sql_text)
-        # 4-punch paid lunch: continuous clock1 -> clock4 span
-        self.assertIn("0 AS p2_a,", sql_text)
+        # 4-punch unpaid break: split into [clock1->clock2] + [clock3->clock4] (never hardcode 0 AS p2_a)
+        self.assertNotIn("0 AS p2_a,", sql_text)
+        self.assertIn("DATEDIFF(SECOND, p.clock3Adj, p.clock4Adj)", sql_text)
+        self.assertIn("END AS p2_a,", sql_text)
+        self.assertIn("END AS p2_r,", sql_text)
         # %TX% 10h floor requires >= 4 raw punches (2-punch days pay actual time)
         self.assertIn("CTE_DailyPunchCounts AS", sql_text)
         self.assertIn("f.HasTxShift = 1 AND f.DailyRawPunchCount >= 4 AND f.DailyTotalTimeAdj < 600", sql_text)

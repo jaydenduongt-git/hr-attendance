@@ -382,20 +382,38 @@ BEGIN
         /* Pool punches across same-day touching pairs (gap = 0, any >=2 punches)
            AND same-day gapped pairs (0 < gap <= 120m, strictly when BlockTotal = 2 outer punches only,
            e.g. PMK00184 Dec 3: 03:00-11:00 + 12:00-15:00 with [02:59, 14:59]).
+           Also allow a manual approved PHAT_SINH_* (never PHAT_SINH_AUTO_*) to touch 1 main shift at gap = 0
+           with early=0, late=0 (Option B for PMK00182 Dec 17-18).
            When Shift1.allowCheckOutLate=1 AND Shift2.allowCheckInEarly=1 on a gapped pair with BlockTotal=2,
            bridge the gap as continuous work (Shift1 ends at Shift2.start, no lunch subtraction). */
         SELECT w.*,
-               CASE WHEN w.shiftAssigned <> 'AUTO_10H' AND w.shiftAssigned NOT LIKE 'PHAT_SINH%'
-                         AND w.totalShiftsWorked = 2
-                         AND w.NextShiftStartDT >= w.ShiftEndDT
-                         AND DATEDIFF(MINUTE, w.ShiftEndDT, w.NextShiftStartDT) <= 120
-                         AND LEAD(w.attendanceDate) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) = w.attendanceDate
+               CASE WHEN (
+                         (w.shiftAssigned <> 'AUTO_10H' AND w.shiftAssigned NOT LIKE 'PHAT_SINH%'
+                          AND w.totalShiftsWorked = 2
+                          AND w.NextShiftStartDT >= w.ShiftEndDT
+                          AND DATEDIFF(MINUTE, w.ShiftEndDT, w.NextShiftStartDT) <= 120)
+                         OR (COALESCE(w.shiftAssigned, '') <> 'AUTO_10H'
+                             AND COALESCE(w.shiftAssigned, '') NOT LIKE 'PHAT\_SINH\_AUTO\_%' ESCAPE '\'
+                             AND SUM(CASE WHEN COALESCE(w.shiftAssigned, '') <> 'AUTO_10H' AND COALESCE(w.shiftAssigned, '') NOT LIKE 'PHAT\_SINH\_AUTO\_%' ESCAPE '\' THEN 1 ELSE 0 END) OVER (PARTITION BY w.employeeNum, w.attendanceDate) = 2
+                             AND DATEDIFF(MINUTE, w.ShiftEndDT, w.NextShiftStartDT) = 0
+                             AND ISNULL(w.allowCheckOutLate, 0) = 0
+                             AND ISNULL(w.NextAllowCheckInEarly, 0) = 0)
+                    )
+                    AND LEAD(w.attendanceDate) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) = w.attendanceDate
                     THEN 1 ELSE 0 END AS IsTouchFirst,
-               CASE WHEN w.shiftAssigned <> 'AUTO_10H' AND w.shiftAssigned NOT LIKE 'PHAT_SINH%'
-                         AND w.totalShiftsWorked = 2
-                         AND w.PrevShiftEndDT <= w.ShiftStartDT
-                         AND DATEDIFF(MINUTE, w.PrevShiftEndDT, w.ShiftStartDT) <= 120
-                         AND LAG(w.attendanceDate) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) = w.attendanceDate
+               CASE WHEN (
+                         (w.shiftAssigned <> 'AUTO_10H' AND w.shiftAssigned NOT LIKE 'PHAT_SINH%'
+                          AND w.totalShiftsWorked = 2
+                          AND w.PrevShiftEndDT <= w.ShiftStartDT
+                          AND DATEDIFF(MINUTE, w.PrevShiftEndDT, w.ShiftStartDT) <= 120)
+                         OR (COALESCE(w.shiftAssigned, '') <> 'AUTO_10H'
+                             AND COALESCE(w.shiftAssigned, '') NOT LIKE 'PHAT\_SINH\_AUTO\_%' ESCAPE '\'
+                             AND SUM(CASE WHEN COALESCE(w.shiftAssigned, '') <> 'AUTO_10H' AND COALESCE(w.shiftAssigned, '') NOT LIKE 'PHAT\_SINH\_AUTO\_%' ESCAPE '\' THEN 1 ELSE 0 END) OVER (PARTITION BY w.employeeNum, w.attendanceDate) = 2
+                             AND DATEDIFF(MINUTE, w.PrevShiftEndDT, w.ShiftStartDT) = 0
+                             AND ISNULL(w.PrevAllowCheckOutLate, 0) = 0
+                             AND ISNULL(w.allowCheckInEarly, 0) = 0)
+                    )
+                    AND LAG(w.attendanceDate) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) = w.attendanceDate
                     THEN 1 ELSE 0 END AS IsTouchSecond,
                CASE WHEN w.NextShiftStartDT > w.ShiftEndDT OR w.PrevShiftEndDT < w.ShiftStartDT THEN 1 ELSE 0 END AS IsGappedPair,
                CASE WHEN (w.NextShiftStartDT > w.ShiftEndDT AND ISNULL(w.allowCheckOutLate, 0) = 1 AND ISNULL(w.NextAllowCheckInEarly, 0) = 1)
@@ -790,25 +808,40 @@ BEGIN
                    OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS HasLateFlagExtended,
                MAX(CASE WHEN d.shiftAssigned NOT LIKE 'PHAT_SINH%' AND d.shiftAssigned <> 'AUTO_10H' AND ISNULL(d.allowCheckInEarly, 0) = 1 THEN 1 ELSE 0 END)
                    OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS HasEarlyFlagOnMain,
+               SUM(CASE WHEN COALESCE(d.shiftAssigned, '') <> 'AUTO_10H' AND COALESCE(d.shiftAssigned, '') NOT LIKE 'PHAT\_SINH\_AUTO\_%' ESCAPE '\' THEN 1 ELSE 0 END)
+                   OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS TouchingPairCount,
+               SUM(CASE WHEN COALESCE(d.shiftAssigned, '') <> 'AUTO_10H' AND COALESCE(d.shiftAssigned, '') NOT LIKE 'PHAT\_SINH\_AUTO\_%' ESCAPE '\' THEN d.RowTotalWorkingTimeAdj ELSE 0 END)
+                   OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS PairTotalTimeAdj,
+               MIN(CASE WHEN COALESCE(d.shiftAssigned, '') <> 'AUTO_10H' AND COALESCE(d.shiftAssigned, '') NOT LIKE 'PHAT\_SINH\_AUTO\_%' ESCAPE '\' THEN d.shiftEndTime END)
+                   OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS MinPairEnd,
+               MAX(CASE WHEN COALESCE(d.shiftAssigned, '') <> 'AUTO_10H' AND COALESCE(d.shiftAssigned, '') NOT LIKE 'PHAT\_SINH\_AUTO\_%' ESCAPE '\' THEN d.shiftStartTime END)
+                   OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS MaxPairStart,
                ROW_NUMBER() OVER (
                    PARTITION BY d.employeeNum, d.attendanceDate
-                   ORDER BY d.RowTotalWorkingTimeAdj DESC, d.clock1Adj ASC, d.attendanceRowId ASC
+                   ORDER BY CASE WHEN COALESCE(d.shiftAssigned, '') LIKE 'PHAT\_SINH\_AUTO\_%' ESCAPE '\' THEN 1 ELSE 0 END ASC,
+                            d.RowTotalWorkingTimeAdj DESC, d.clock1Adj ASC, d.attendanceRowId ASC
                ) AS LongestShiftSeq
         FROM dbo.stg_AttendanceDailyCumulative d
     ),
     CTE_BreakFlagged AS (
         SELECT f.*,
-               CASE WHEN f.MainShiftCount = 2
-                         AND f.IsFixed10hEmp = 0
+               CASE WHEN f.IsFixed10hEmp = 0
                          AND f.HasAnyPunch = 1
-                         AND f.MinMainEnd = f.MaxMainStart
-                         AND f.DailyTotalTimeAdj >= 60
+                         AND f.HasTxShift = 0
+                         AND f.PairTotalTimeAdj >= 60
+                         AND (
+                             (f.MainShiftCount = 2 AND f.MinMainEnd = f.MaxMainStart)
+                             OR (f.TouchingPairCount = 2 AND f.MinPairEnd = f.MaxPairStart)
+                         )
                     THEN 1 ELSE 0 END AS IsTouchingBreakDay,
-               CASE WHEN f.MainShiftCount = 2
-                         AND f.IsFixed10hEmp = 0
+               CASE WHEN f.IsFixed10hEmp = 0
                          AND f.HasAnyPunch = 1
-                         AND f.MinMainEnd = f.MaxMainStart
-                         AND f.DailyTotalTimeAdj >= 60
+                         AND f.HasTxShift = 0
+                         AND f.PairTotalTimeAdj >= 60
+                         AND (
+                             (f.MainShiftCount = 2 AND f.MinMainEnd = f.MaxMainStart)
+                             OR (f.TouchingPairCount = 2 AND f.MinPairEnd = f.MaxPairStart)
+                         )
                     THEN 60 ELSE 0 END AS TouchBreakDeductMin
         FROM CTE_DailyFlags f
     ),

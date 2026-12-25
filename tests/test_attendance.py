@@ -628,6 +628,10 @@ class ShiftPunchRulesTests(unittest.TestCase):
         self.assertIn("IsLunchBridge", sql_text)
         self.assertIn("p.IsGappedPair = 1 AND p.IsLunchBridge = 1 THEN p.NextShiftStartDT", sql_text)
         self.assertIn("'BR-01.3'", sql_text)
+        # Option B: manual touching PHAT_SINH_* pairs with 1 main shift at gap=0, excluding PHAT_SINH_AUTO_*
+        self.assertIn("PHAT\\_SINH\\_AUTO\\_%' ESCAPE '\\'", sql_text)
+        self.assertIn("TouchingPairCount = 2 AND f.MinPairEnd = f.MaxPairStart", sql_text)
+        self.assertIn("AND f.HasTxShift = 0", sql_text)
         # Auto extra shift (BR-03) when extraShiftFlag = 1 on regular shift row
         self.assertIn("PHAT_SINH_AUTO_", sql_text)
         self.assertIn("extraShiftFlag", sql_text)

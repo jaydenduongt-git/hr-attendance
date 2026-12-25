@@ -406,7 +406,7 @@ BEGIN
         FROM CTE_Windows w
     ),
     CTE_RawPunches AS (
-        SELECT p.*, p4.clock1_raw, p4.clock2_raw, p4.clock3_raw, p4.clock4_raw, p4.last_raw, p4.clock1_dt, p4.clock2_dt, p4.clock3_dt, ISNULL(p4.TotalPunches, 0) AS TotalPunches,
+        SELECT p.*, p4.clock1_raw, p4.clock2_raw, p4.clock3_raw, p4.clock4_raw, p4.last_raw, p4.clock1_dt, p4.clock2_dt, p4.clock3_dt, p4.clock4_dt, p4.last_dt, ne.nearest_end_raw, ne.nearest_end_dt, ISNULL(p4.TotalPunches, 0) AS TotalPunches,
                bp.BlockFirstDT, bp.BlockLastDT, bp.BlockFirstTime, bp.BlockLastTime, ISNULL(bp.BlockTotal, 0) AS BlockTotal,
                CASE WHEN p.IsTouchFirst = 1 THEN CASE WHEN p.IsGappedPair = 1 AND p.IsLunchBridge = 1 THEN p.NextShiftStartDT ELSE p.ShiftEndDT END
                     WHEN p.IsTouchSecond = 1 THEN p.ShiftStartDT END AS BlockBoundaryDT,
@@ -422,6 +422,8 @@ BEGIN
                    MAX(CASE WHEN x.rn = 1 THEN x.GioCham END) AS clock1_dt,
                    MAX(CASE WHEN x.rn = 2 THEN x.GioCham END) AS clock2_dt,
                    MAX(CASE WHEN x.rn = 3 THEN x.GioCham END) AS clock3_dt,
+                   MAX(CASE WHEN x.rn = 4 THEN x.GioCham END) AS clock4_dt,
+                   MAX(x.GioCham) AS last_dt,
                    MAX(x.rn) AS TotalPunches
             FROM (
                 SELECT c.GioCham, ROW_NUMBER() OVER (ORDER BY c.GioCham ASC) AS rn
@@ -443,6 +445,15 @@ BEGIN
                   )
             ) x
         ) p4
+        OUTER APPLY (
+            SELECT TOP 1 c.GioCham AS nearest_end_dt, TRY_CAST(c.GioCham AS TIME) AS nearest_end_raw
+            FROM #EmployeePunches c
+            WHERE c.deviceCode = p.deviceEmployeeCode
+              AND p.shiftAssigned <> 'AUTO_10H'
+              AND c.GioCham > p.WindowStart AND c.GioCham <= p.WindowEnd
+              AND c.GioCham > p.ShiftStartDT
+            ORDER BY ABS(DATEDIFF(SECOND, c.GioCham, p.ShiftEndDT)), c.GioCham ASC
+        ) ne
         OUTER APPLY (
             SELECT MIN(bc.GioCham) AS BlockFirstDT,
                    MAX(bc.GioCham) AS BlockLastDT,
@@ -487,7 +498,8 @@ BEGIN
                     WHEN c.HasNext = 1 THEN c.clock1_raw WHEN c.HasPrev = 1 THEN c.clock2_raw ELSE c.clock1_raw END AS c1,
                CASE WHEN c.UseTouchBlock = 1 AND c.IsTouchFirst = 1 THEN c.BlockBoundaryTime
                     WHEN c.UseTouchBlock = 1 AND c.IsTouchSecond = 1 THEN c.BlockLastTime
-                    WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2 THEN c.last_raw
+                    WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2
+                        THEN CASE WHEN c.last_dt > DATEADD(MINUTE, 120, c.ShiftEndDT) AND c.nearest_end_raw IS NOT NULL AND c.nearest_end_dt < c.last_dt THEN c.nearest_end_raw ELSE c.last_raw END
                     WHEN c.HasNext = 1 THEN c.clock2_raw WHEN c.HasPrev = 1 THEN c.clock3_raw ELSE c.clock2_raw END AS c2,
                CASE WHEN c.UseTouchBlock = 1 THEN NULL
                     WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2 THEN NULL
@@ -500,8 +512,15 @@ BEGIN
                CASE WHEN c.UseTouchBlock = 1 AND c.IsTouchFirst = 1 THEN c.BlockFirstDT
                     WHEN c.UseTouchBlock = 1 AND c.IsTouchSecond = 1 THEN c.BlockBoundaryDT
                     WHEN c.HasPrev = 1 THEN c.clock2_dt ELSE c.clock1_dt END AS c1_dt,
+               CASE WHEN c.UseTouchBlock = 1 AND c.IsTouchFirst = 1 THEN c.BlockBoundaryDT
+                    WHEN c.UseTouchBlock = 1 AND c.IsTouchSecond = 1 THEN c.BlockLastDT
+                    WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2
+                        THEN CASE WHEN c.last_dt > DATEADD(MINUTE, 120, c.ShiftEndDT) AND c.nearest_end_dt IS NOT NULL AND c.nearest_end_dt < c.last_dt THEN c.nearest_end_dt ELSE c.last_dt END
+                    WHEN c.HasNext = 1 THEN c.clock2_dt WHEN c.HasPrev = 1 THEN c.clock3_dt ELSE c.clock2_dt END AS c2_dt,
                CASE WHEN c.UseTouchBlock = 1 THEN NULL
-                    WHEN c.HasNext = 1 THEN c.clock2_dt WHEN c.HasPrev = 1 THEN c.clock3_dt ELSE c.clock3_dt END AS c3_dt
+                    WHEN c.HasNext = 1 THEN c.clock2_dt WHEN c.HasPrev = 1 THEN c.clock3_dt ELSE c.clock3_dt END AS c3_dt,
+               CASE WHEN c.UseTouchBlock = 1 THEN NULL
+                    WHEN c.HasNext = 1 THEN NULL WHEN c.HasPrev = 1 THEN NULL ELSE c.clock4_dt END AS c4_dt
         FROM CTE_Culled c
         OUTER APPLY (
             SELECT TOP 1 r.expectedPunches
@@ -517,11 +536,11 @@ BEGIN
            f.c1,
            CASE WHEN f.shiftStartTime IS NOT NULL AND f.c1 IS NOT NULL AND f.c1 < f.shiftStartTime THEN CASE WHEN ISNULL(f.allowCheckInEarly, 0) = 1 THEN f.c1 ELSE f.shiftStartTime END ELSE f.c1 END,
            f.c2,
-           CASE WHEN f.shiftEndTime IS NOT NULL AND f.c2 IS NOT NULL AND CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN NULL ELSE f.c3 END IS NULL AND f.c2 > f.shiftEndTime AND ISNULL(f.allowCheckOutLate, 0) <> 1 THEN f.shiftEndTime ELSE f.c2 END,
+           CASE WHEN f.shiftEndTime IS NOT NULL AND f.c2 IS NOT NULL AND CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN NULL ELSE f.c3 END IS NULL AND f.c2_dt > f.ShiftEndDT AND ISNULL(f.allowCheckOutLate, 0) <> 1 THEN f.shiftEndTime ELSE f.c2 END,
            CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN NULL ELSE f.c3 END,
            CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN NULL ELSE f.c3 END,
            CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END,
-           CASE WHEN f.shiftEndTime IS NOT NULL AND CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END > f.shiftEndTime AND ISNULL(f.allowCheckOutLate, 0) <> 1 THEN f.shiftEndTime ELSE CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END END,
+           CASE WHEN f.shiftEndTime IS NOT NULL AND (CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3_dt ELSE f.c4_dt END) > f.ShiftEndDT AND ISNULL(f.allowCheckOutLate, 0) <> 1 THEN f.shiftEndTime ELSE CASE WHEN (f.cTotal = 3 AND f.c3 IS NOT NULL AND ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftEndDT)) < ABS(DATEDIFF(SECOND, f.c3_dt, f.ShiftStartDT))) THEN f.c3 ELSE f.c4 END END,
            CASE WHEN f.totalShiftsWorked > 2 AND f.shiftAssigned NOT LIKE 'PHAT_SINH%' THEN '> 2 Shifts'
                 WHEN f.NextShiftStartDT < f.ShiftEndDT OR f.PrevShiftEndDT > f.ShiftStartDT THEN 'Overlapping Shifts'
                 WHEN f.UseTouchBlock = 1 AND f.BlockTotal >= 4 THEN '4 Punches'

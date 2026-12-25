@@ -517,7 +517,7 @@ BEGIN
                CASE WHEN c.UseTouchBlock = 1 AND c.IsTouchFirst = 1 THEN c.BlockBoundaryTime
                     WHEN c.UseTouchBlock = 1 AND c.IsTouchSecond = 1 THEN c.BlockLastTime
                     WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2
-                        THEN CASE WHEN c.last_dt > DATEADD(MINUTE, 120, c.ShiftEndDT) AND c.nearest_end_raw IS NOT NULL AND c.nearest_end_dt < c.last_dt THEN c.nearest_end_raw ELSE c.last_raw END
+                        THEN CASE WHEN (ISNULL(c.allowCheckOutLate, 0) = 0 OR c.last_dt >= DATEADD(MINUTE, 120, c.ShiftEndDT)) AND c.nearest_end_raw IS NOT NULL AND c.nearest_end_dt < c.last_dt THEN c.nearest_end_raw ELSE c.last_raw END
                     WHEN c.HasNext = 1 THEN c.clock2_raw WHEN c.HasPrev = 1 THEN c.clock3_raw ELSE c.clock2_raw END AS c2,
                CASE WHEN c.UseTouchBlock = 1 THEN NULL
                     WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2 THEN NULL
@@ -533,7 +533,7 @@ BEGIN
                CASE WHEN c.UseTouchBlock = 1 AND c.IsTouchFirst = 1 THEN c.BlockBoundaryDT
                     WHEN c.UseTouchBlock = 1 AND c.IsTouchSecond = 1 THEN c.BlockLastDT
                     WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2
-                        THEN CASE WHEN c.last_dt > DATEADD(MINUTE, 120, c.ShiftEndDT) AND c.nearest_end_dt IS NOT NULL AND c.nearest_end_dt < c.last_dt THEN c.nearest_end_dt ELSE c.last_dt END
+                        THEN CASE WHEN (ISNULL(c.allowCheckOutLate, 0) = 0 OR c.last_dt >= DATEADD(MINUTE, 120, c.ShiftEndDT)) AND c.nearest_end_dt IS NOT NULL AND c.nearest_end_dt < c.last_dt THEN c.nearest_end_dt ELSE c.last_dt END
                     WHEN c.HasNext = 1 THEN c.clock2_dt WHEN c.HasPrev = 1 THEN c.clock3_dt ELSE c.clock2_dt END AS c2_dt,
                CASE WHEN c.UseTouchBlock = 1 THEN NULL
                     WHEN c.HasNext = 1 THEN c.clock2_dt WHEN c.HasPrev = 1 THEN c.clock3_dt ELSE c.clock3_dt END AS c3_dt,

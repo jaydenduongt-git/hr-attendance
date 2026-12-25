@@ -511,33 +511,43 @@ BEGIN
     CTE_FinalPunches AS (
         SELECT c.*,
                spr.expectedPunches,
+               db4.clusterCnt AS dbClusterCnt,
                CASE WHEN c.UseTouchBlock = 1 AND c.IsTouchFirst = 1 THEN c.BlockFirstTime
                     WHEN c.UseTouchBlock = 1 AND c.IsTouchSecond = 1 THEN c.BlockBoundaryTime
+                    WHEN db4.clusterCnt = 4 THEN TRY_CAST(db4.db1_dt AS TIME)
                     WHEN c.HasNext = 1 THEN c.clock1_raw WHEN c.HasPrev = 1 THEN c.clock2_raw ELSE c.clock1_raw END AS c1,
                CASE WHEN c.UseTouchBlock = 1 AND c.IsTouchFirst = 1 THEN c.BlockBoundaryTime
                     WHEN c.UseTouchBlock = 1 AND c.IsTouchSecond = 1 THEN c.BlockLastTime
+                    WHEN db4.clusterCnt = 4 THEN TRY_CAST(db4.db2_dt AS TIME)
                     WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2
                         THEN CASE WHEN (ISNULL(c.allowCheckOutLate, 0) = 0 OR c.last_dt >= DATEADD(MINUTE, 120, c.ShiftEndDT)) AND c.nearest_end_raw IS NOT NULL AND c.nearest_end_dt < c.last_dt THEN c.nearest_end_raw ELSE c.last_raw END
                     WHEN c.HasNext = 1 THEN c.clock2_raw WHEN c.HasPrev = 1 THEN c.clock3_raw ELSE c.clock2_raw END AS c2,
                CASE WHEN c.UseTouchBlock = 1 THEN NULL
+                    WHEN db4.clusterCnt = 4 THEN TRY_CAST(db4.db3_dt AS TIME)
                     WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2 THEN NULL
                     WHEN c.HasNext = 1 THEN NULL WHEN c.HasPrev = 1 THEN c.clock4_raw ELSE c.clock3_raw END AS c3,
                CASE WHEN c.UseTouchBlock = 1 THEN NULL
+                    WHEN db4.clusterCnt = 4 THEN TRY_CAST(db4.db4_dt AS TIME)
                     WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2 THEN NULL
                     WHEN c.HasNext = 1 THEN NULL WHEN c.HasPrev = 1 THEN NULL ELSE c.clock4_raw END AS c4,
                CASE WHEN c.UseTouchBlock = 1 THEN c.BlockTotal
+                    WHEN db4.clusterCnt = 4 THEN 4
                     WHEN c.HasNext = 1 OR c.HasPrev = 1 THEN 2 ELSE c.TotalPunches END AS cTotal,
                CASE WHEN c.UseTouchBlock = 1 AND c.IsTouchFirst = 1 THEN c.BlockFirstDT
                     WHEN c.UseTouchBlock = 1 AND c.IsTouchSecond = 1 THEN c.BlockBoundaryDT
+                    WHEN db4.clusterCnt = 4 THEN db4.db1_dt
                     WHEN c.HasPrev = 1 THEN c.clock2_dt ELSE c.clock1_dt END AS c1_dt,
                CASE WHEN c.UseTouchBlock = 1 AND c.IsTouchFirst = 1 THEN c.BlockBoundaryDT
                     WHEN c.UseTouchBlock = 1 AND c.IsTouchSecond = 1 THEN c.BlockLastDT
+                    WHEN db4.clusterCnt = 4 THEN db4.db2_dt
                     WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2
                         THEN CASE WHEN (ISNULL(c.allowCheckOutLate, 0) = 0 OR c.last_dt >= DATEADD(MINUTE, 120, c.ShiftEndDT)) AND c.nearest_end_dt IS NOT NULL AND c.nearest_end_dt < c.last_dt THEN c.nearest_end_dt ELSE c.last_dt END
                     WHEN c.HasNext = 1 THEN c.clock2_dt WHEN c.HasPrev = 1 THEN c.clock3_dt ELSE c.clock2_dt END AS c2_dt,
                CASE WHEN c.UseTouchBlock = 1 THEN NULL
+                    WHEN db4.clusterCnt = 4 THEN db4.db3_dt
                     WHEN c.HasNext = 1 THEN c.clock2_dt WHEN c.HasPrev = 1 THEN c.clock3_dt ELSE c.clock3_dt END AS c3_dt,
                CASE WHEN c.UseTouchBlock = 1 THEN NULL
+                    WHEN db4.clusterCnt = 4 THEN db4.db4_dt
                     WHEN c.HasNext = 1 THEN NULL WHEN c.HasPrev = 1 THEN NULL ELSE c.clock4_dt END AS c4_dt
         FROM CTE_Culled c
         OUTER APPLY (
@@ -548,6 +558,40 @@ BEGIN
                 = UPPER(LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(c.shiftAssigned, N'Đ', 'D'), N'đ', 'd'), N'Ð', 'D')))) COLLATE SQL_Latin1_General_CP1_CI_AI
             ORDER BY r.effectiveFrom DESC
         ) spr
+        OUTER APPLY (
+            /* Hybrid non-destructive punch debounce for expectedPunches=4 shifts with >4 raw punches:
+               collapse bursts <= 15m (900s) into clusters. Only fires when exactly 4 clusters remain.
+               Outer clusters: closest to ShiftStart/ShiftEnd. Mid-shift clusters: conservative (earliest OUT, latest IN). */
+            SELECT
+                COUNT(DISTINCT cl.clusterId) AS clusterCnt,
+                MAX(CASE WHEN cl.clusterId = 1 AND cl.rn_start = 1 THEN cl.GioCham END) AS db1_dt,
+                MIN(CASE WHEN cl.clusterId = 2 THEN cl.GioCham END) AS db2_dt,
+                MAX(CASE WHEN cl.clusterId = 3 THEN cl.GioCham END) AS db3_dt,
+                MAX(CASE WHEN cl.clusterId = 4 AND cl.rn_end = 1 THEN cl.GioCham END) AS db4_dt
+            FROM (
+                SELECT g.GioCham, g.clusterId,
+                       ROW_NUMBER() OVER (PARTITION BY g.clusterId ORDER BY ABS(DATEDIFF(SECOND, g.GioCham, c.ShiftStartDT)) ASC, g.GioCham DESC) AS rn_start,
+                       ROW_NUMBER() OVER (PARTITION BY g.clusterId ORDER BY ABS(DATEDIFF(SECOND, g.GioCham, c.ShiftEndDT)) ASC, g.GioCham ASC) AS rn_end
+                FROM (
+                    SELECT s.GioCham,
+                           SUM(CASE WHEN s.prev_dt IS NULL OR DATEDIFF(SECOND, s.prev_dt, s.GioCham) > 900 THEN 1 ELSE 0 END)
+                               OVER (ORDER BY s.GioCham ASC ROWS UNBOUNDED PRECEDING) AS clusterId
+                    FROM (
+                        SELECT ep.GioCham,
+                               LAG(ep.GioCham) OVER (ORDER BY ep.GioCham ASC) AS prev_dt
+                        FROM #EmployeePunches ep
+                        WHERE ep.deviceCode = c.deviceEmployeeCode
+                          AND c.shiftAssigned <> 'AUTO_10H'
+                          AND c.shiftAssigned NOT LIKE 'PHAT_SINH%'
+                          AND c.UseTouchBlock = 0
+                          AND spr.expectedPunches = 4
+                          AND c.TotalPunches > 4
+                          AND ep.GioCham > c.WindowStart AND ep.GioCham <= c.WindowEnd
+                    ) s
+                ) g
+            ) cl
+            HAVING COUNT(DISTINCT cl.clusterId) = 4
+        ) db4
     )
     INSERT INTO dbo.stg_AttendanceProcessedPunches
     SELECT f.attendanceRowId, f.employeeNum, f.employeeName, f.employeeNickName, f.deviceEmployeeCode, f.deptName, f.title, f.branch, f.attendanceDate, f.dayOfWeekName, f.shiftAssigned, f.shiftStartTime, f.shiftEndTime, f.totalShiftsWorked, f.allowCheckInEarly, f.allowCheckOutLate,
@@ -1044,6 +1088,18 @@ BEGIN
                      ELSE CONCAT(N'Chỉ có ', ISNULL(rp.rawCnt, 0), N' lần chấm gốc.') END AS reason,
                 d.finalMin AS beforeMin, 0 AS deltaMin, d.finalMin AS afterMin,
                 N'rawPunchCount>=2 => finalMinutes>0' AS formula
+            UNION ALL
+            SELECT
+                'BR-00.2',
+                CASE WHEN ISNULL(rp.rawCnt, 0) > 4 AND d.mainCnt = 1 AND EXISTS (SELECT 1 FROM #FinalPayrollRows fr WHERE fr.employeeNum = d.employeeNum AND fr.attendanceDate = d.attendanceDate AND fr.punchStatusFlag = '4 Punches') THEN 'PASS'
+                     WHEN ISNULL(rp.rawCnt, 0) > 4 AND d.mainCnt = 1 AND EXISTS (SELECT 1 FROM #FinalPayrollRows fr WHERE fr.employeeNum = d.employeeNum AND fr.attendanceDate = d.attendanceDate AND fr.punchStatusFlag = 'Excess Punches') THEN 'FAIL'
+                     ELSE 'N/A' END,
+                CASE WHEN ISNULL(rp.rawCnt, 0) > 4 AND d.mainCnt = 1 AND EXISTS (SELECT 1 FROM #FinalPayrollRows fr WHERE fr.employeeNum = d.employeeNum AND fr.attendanceDate = d.attendanceDate AND fr.punchStatusFlag = '4 Punches')
+                         THEN CONCAT(N'Gộp trùng punch (raw=', rp.rawCnt, N' -> 4 cụm, cửa sổ 15p; ngoài: gần giờ ca, giữa: sớm OUT/muộn IN).')
+                     WHEN ISNULL(rp.rawCnt, 0) > 4 AND d.mainCnt = 1 AND EXISTS (SELECT 1 FROM #FinalPayrollRows fr WHERE fr.employeeNum = d.employeeNum AND fr.attendanceDate = d.attendanceDate AND fr.punchStatusFlag = 'Excess Punches')
+                         THEN CONCAT(N'Vẫn dư punch sau gộp 15p (raw=', rp.rawCnt, N') — cần HR kiểm tra thủ công.')
+                     ELSE N'Không phát sinh gộp trùng 4-punch.' END,
+                d.finalMin, 0, d.finalMin, N'burst<=900s -> 4 clusters (outer=nearest, mid=conservative)'
             UNION ALL
             SELECT
                 'BR-01.1' AS ruleId,

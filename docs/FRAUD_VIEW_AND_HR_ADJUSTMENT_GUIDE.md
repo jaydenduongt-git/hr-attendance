@@ -67,6 +67,7 @@ Layer 1: Immutable Evidence       Layer 2: Automated Calculation       Layer 3: 
   - **`P3_ISOLATED`:** isolated anomaly → treat as **error/data issue**, NOT fraud.
 
 > **Important HR Rule:** A risk signal is **NOT proof of misconduct**. Always inspect raw punches, CCTV/supervisor confirmation, and known machine outages before taking any action. Never automatically deduct wages.
+> **Live Calibration Note (2026-12-25):** Initial Dec 1–20 run flagged `2` `HIGH` `FRAUD_REVIEW` rows (`PMK00182` `12/19` and `PMK00155` `12/18`, both `score=60`), while `CO_PUNCH_PAIR` fires broadly during normal shift-change rush (`50` employees in `P2_PATTERN`). Treat `CO_PUNCH_PAIR` as meaningful only when paired with other signals or repeated `>= 3` days in 30d with the same co-worker.
 
 ### How to Query the Views (Daily & Weekly SOP)
 
@@ -164,7 +165,7 @@ Allowed `dispositionStatus` values:
 ```sql
 -- Step 1: HR (Maker) submits
 EXEC dbo.usp_SubmitAttendanceAdjustment
-    @IdempotencyKey = 'ADJ-2026-12-PMK00182-19-01',
+    @IdempotencyKey = '<unique-id>',
     @AdjType = 'MINUTE_DELTA',
     @ActionCode = 'DELTA',
     @EmployeeNum = 'PMK00182',
@@ -199,7 +200,7 @@ WHERE periodMonth = '2026-12-01' AND employeeNum = 'PMK00182';
 ```sql
 -- Post November's +180m correction into December (OPEN) as RETRO
 EXEC dbo.usp_SubmitAttendanceAdjustment
-    @IdempotencyKey = 'RETRO-2026-11-PMK00087-15-01',
+    @IdempotencyKey = '<unique-retro-id>',
     @AdjType = 'MINUTE_DELTA',
     @ActionCode = 'DELTA',
     @EmployeeNum = 'PMK00087',
@@ -222,7 +223,7 @@ EXEC dbo.usp_ApplyAttendanceAdjustment   @AdjustmentId = 2, @AppliedBy = N'payro
 ### Scenario 3: Adding a Virtual Punch (Employee Forgot Punch / Machine Fault)
 ```sql
 EXEC dbo.usp_SubmitAttendanceAdjustment
-    @IdempotencyKey = 'VP-2026-12-PMK00050-20-01',
+    @IdempotencyKey = '<unique-vp-id>',
     @AdjType = 'PUNCH_OVERRIDE',
     @ActionCode = 'ADD',
     @EmployeeNum = 'PMK00050',

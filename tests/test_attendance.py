@@ -620,8 +620,11 @@ class ShiftPunchRulesTests(unittest.TestCase):
         self.assertIn("CTE_BreakFlagged AS", sql_text)
         self.assertIn("THEN 60 ELSE 0 END AS TouchBreakDeductMin", sql_text)
         self.assertIn("INSERT INTO dbo.tbl_AttendanceRuleTrace", sql_text)
-        for rule_id in ("BR-01.1", "BR-01.2", "BR-02.1", "BR-02.2", "BR-02.3", "BR-03.1"):
+        for rule_id in ("BR-00.1", "BR-01.1", "BR-01.2", "BR-02.1", "BR-02.2", "BR-02.3", "BR-03.1"):
             self.assertIn(f"'{rule_id}'", sql_text)
+        # Gapped 2-punch pair pooling (0 < gap <= 120m, BlockTotal = 2 only)
+        self.assertIn("IsGappedPair", sql_text)
+        self.assertIn("p.IsGappedPair = 1 AND p.BlockTotal = 2", sql_text)
         # 2-punch first/last selection must check original TotalPunches > 2
         self.assertIn("c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2", sql_text)
         # Midnight +86400 rollover must guard against clamping inversions while preserving midnight OT

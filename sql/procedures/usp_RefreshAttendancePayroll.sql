@@ -379,19 +379,23 @@ BEGIN
         FROM CTE_Sequence s
     ),
     CTE_TouchingMeta AS (
-        /* Pool punches across same-day touching shift pairs (e.g. 11:00-18:00 + 18:00-22:00)
-           so first->last span is paid with zero break deduction while keeping the '4 Punches' flag. */
+        /* Pool punches across same-day touching pairs (gap = 0, any >=2 punches)
+           AND same-day gapped pairs (0 < gap <= 120m, strictly when BlockTotal = 2 outer punches only,
+           e.g. PMK00184 Dec 3: 03:00-11:00 + 12:00-15:00 with [02:59, 14:59]). */
         SELECT w.*,
                CASE WHEN w.shiftAssigned <> 'AUTO_10H' AND w.shiftAssigned NOT LIKE 'PHAT_SINH%'
                          AND w.totalShiftsWorked = 2
-                         AND w.NextShiftStartDT = w.ShiftEndDT
+                         AND w.NextShiftStartDT >= w.ShiftEndDT
+                         AND DATEDIFF(MINUTE, w.ShiftEndDT, w.NextShiftStartDT) <= 120
                          AND LEAD(w.attendanceDate) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) = w.attendanceDate
                     THEN 1 ELSE 0 END AS IsTouchFirst,
                CASE WHEN w.shiftAssigned <> 'AUTO_10H' AND w.shiftAssigned NOT LIKE 'PHAT_SINH%'
                          AND w.totalShiftsWorked = 2
-                         AND w.PrevShiftEndDT = w.ShiftStartDT
+                         AND w.PrevShiftEndDT <= w.ShiftStartDT
+                         AND DATEDIFF(MINUTE, w.PrevShiftEndDT, w.ShiftStartDT) <= 120
                          AND LAG(w.attendanceDate) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) = w.attendanceDate
                     THEN 1 ELSE 0 END AS IsTouchSecond,
+               CASE WHEN w.NextShiftStartDT > w.ShiftEndDT OR w.PrevShiftEndDT < w.ShiftStartDT THEN 1 ELSE 0 END AS IsGappedPair,
                LAG(w.WindowStart) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) AS PrevWinStart,
                LEAD(w.WindowEnd) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) AS NextWinEnd
         FROM CTE_Windows w
@@ -448,9 +452,11 @@ BEGIN
     CTE_Culled AS (
         SELECT p.*,
                CASE WHEN (p.IsTouchFirst = 1 OR p.IsTouchSecond = 1)
-                         AND p.BlockTotal >= 2
-                         AND p.BlockFirstDT < p.BlockBoundaryDT
-                         AND p.BlockLastDT > p.BlockBoundaryDT
+                         AND (
+                             (p.IsGappedPair = 0 AND p.BlockTotal >= 2 AND p.BlockFirstDT < p.BlockBoundaryDT AND p.BlockLastDT > p.BlockBoundaryDT)
+                             OR (p.IsGappedPair = 1 AND p.BlockTotal = 2 AND p.BlockFirstDT < (CASE WHEN p.IsTouchFirst = 1 THEN p.ShiftEndDT ELSE p.PrevShiftEndDT END)
+                                                                       AND p.BlockLastDT > (CASE WHEN p.IsTouchFirst = 1 THEN p.NextShiftStartDT ELSE p.ShiftStartDT END))
+                         )
                     THEN 1 ELSE 0 END AS UseTouchBlock,
                CASE WHEN p.TotalPunches = 3 AND p.NextShiftStartDT IS NOT NULL
                          AND (
@@ -859,7 +865,25 @@ BEGIN
                CONCAT('{"shifts":"', REPLACE(d.shifts, '"', ''), '","in":"', ISNULL(d.firstIn, ''), '","out":"', ISNULL(d.lastOut, ''), '","mainCnt":', d.mainCnt, ',"extraMin":', d.extraMin, '}'),
                r.reason, r.beforeMin, r.deltaMin, r.afterMin, r.formula, d.finalMin
         FROM DaySummary d
+        OUTER APPLY (
+            SELECT COUNT(*) AS rawCnt
+            FROM dbo.CheckInOut cio
+            JOIN dbo.NHANVIEN nv ON CAST(nv.MaChamCong AS VARCHAR(50)) = CAST(cio.MaChamCong AS VARCHAR(50))
+            WHERE nv.MaNhanVien = d.employeeNum
+              AND CAST(cio.GioCham AS DATE) = d.attendanceDate
+        ) rp
         CROSS APPLY (
+            SELECT
+                'BR-00.1' AS ruleId,
+                CASE WHEN ISNULL(rp.rawCnt, 0) >= 2 AND d.finalMin = 0 THEN 'FAIL'
+                     WHEN ISNULL(rp.rawCnt, 0) >= 2 THEN 'PASS'
+                     ELSE 'N/A' END AS status,
+                CASE WHEN ISNULL(rp.rawCnt, 0) >= 2 AND d.finalMin = 0 THEN CONCAT(N'CẢNH BÁO: Có ', rp.rawCnt, N' lần chấm nhưng 0 phút tính lương!')
+                     WHEN ISNULL(rp.rawCnt, 0) >= 2 THEN CONCAT(N'Có ', rp.rawCnt, N' lần chấm và ', d.finalMin, N' phút tính lương.')
+                     ELSE CONCAT(N'Chỉ có ', ISNULL(rp.rawCnt, 0), N' lần chấm gốc.') END AS reason,
+                d.finalMin AS beforeMin, 0 AS deltaMin, d.finalMin AS afterMin,
+                N'rawPunchCount>=2 => finalMinutes>0' AS formula
+            UNION ALL
             SELECT
                 'BR-01.1' AS ruleId,
                 CASE WHEN d.isFixed10h = 1 THEN 'N/A' WHEN d.mainCnt = 2 AND d.mainEnd1 = d.mainStart2 THEN 'PASS' ELSE 'FAIL' END AS status,

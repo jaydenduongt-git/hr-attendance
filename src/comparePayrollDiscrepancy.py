@@ -370,11 +370,12 @@ def _load_sql_final(start_dt: date, end_dt: date) -> tuple[dict[str, dict], dict
             pts = [str(p) for p in (row.c1, row.c2, row.c3, row.c4) if pd.notna(p) and str(p).strip()]
             if pts:
                 punches.append("/".join(pts))
+        main_cnt = int((~g["shiftAssigned"].astype(str).str.upper().str.startswith("PHAT_SINH")).sum())
         sql_day[(emp_id, dt)] = {
             "sql_hrs": float(g["work_min"].sum()) / 60.0,
             "flags": ", ".join(flags),
             "shifts": shifts,
-            "shift_cnt": len(g),
+            "shift_cnt": main_cnt,
             "punches": " | ".join(punches),
         }
     return sql_emps, sql_day

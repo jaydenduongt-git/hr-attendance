@@ -8,6 +8,7 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+    DECLARE @RunId UNIQUEIDENTIFIER = NEWID();
     IF @RunMode IS NULL OR @RunMode NOT IN ('PRELIM', 'FINAL')
         THROW 51020, '@RunMode must be ''PRELIM'' or ''FINAL''.', 1;
 
@@ -683,34 +684,70 @@ BEGIN
                MAX(CASE WHEN d.shiftAssigned LIKE '%TX%' THEN 1 ELSE 0 END)
                    OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS HasTxShift,
                CASE WHEN d.employeeNum IN ('PMK00018', 'PMK00062') THEN 1 ELSE 0 END AS IsFixed10hEmp,
+               SUM(CASE WHEN d.shiftAssigned NOT LIKE 'PHAT_SINH%' AND d.shiftAssigned <> 'AUTO_10H' THEN 1 ELSE 0 END)
+                   OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS MainShiftCount,
+               SUM(CASE WHEN d.shiftAssigned LIKE 'PHAT_SINH%' THEN d.RowTotalWorkingTimeAdj ELSE 0 END)
+                   OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS ExtraShiftMinsAdj,
+               MIN(CASE WHEN d.shiftAssigned NOT LIKE 'PHAT_SINH%' AND d.shiftAssigned <> 'AUTO_10H' THEN d.shiftEndTime END)
+                   OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS MinMainEnd,
+               MAX(CASE WHEN d.shiftAssigned NOT LIKE 'PHAT_SINH%' AND d.shiftAssigned <> 'AUTO_10H' THEN d.shiftStartTime END)
+                   OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS MaxMainStart,
+               MIN(CASE WHEN d.shiftAssigned NOT LIKE 'PHAT_SINH%' AND d.shiftAssigned <> 'AUTO_10H' THEN d.clock1Adj END)
+                   OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS FirstMainInAdj,
+               MAX(CASE WHEN d.shiftAssigned NOT LIKE 'PHAT_SINH%' AND d.shiftAssigned <> 'AUTO_10H' THEN COALESCE(d.clock4Adj, d.clock2Adj) END)
+                   OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS LastMainOutAdj,
                ROW_NUMBER() OVER (
                    PARTITION BY d.employeeNum, d.attendanceDate
                    ORDER BY d.RowTotalWorkingTimeAdj DESC, d.clock1Adj ASC, d.attendanceRowId ASC
                ) AS LongestShiftSeq
         FROM dbo.stg_AttendanceDailyCumulative d
     ),
+    CTE_BreakFlagged AS (
+        SELECT f.*,
+               CASE WHEN f.MainShiftCount = 2
+                         AND f.IsFixed10hEmp = 0
+                         AND f.HasAnyPunch = 1
+                         AND f.MinMainEnd = f.MaxMainStart
+                         AND f.DailyTotalTimeAdj >= 60
+                    THEN 1 ELSE 0 END AS IsTouchingBreakDay,
+               CASE WHEN f.MainShiftCount = 2
+                         AND f.IsFixed10hEmp = 0
+                         AND f.HasAnyPunch = 1
+                         AND f.MinMainEnd = f.MaxMainStart
+                         AND f.DailyTotalTimeAdj >= 60
+                    THEN 60 ELSE 0 END AS TouchBreakDeductMin
+        FROM CTE_DailyFlags f
+    ),
     CTE_AdjustedRows AS (
         SELECT f.*,
                CASE
                    WHEN f.IsFixed10hEmp = 1 AND f.HasAnyPunch = 1 THEN CASE WHEN f.LongestShiftSeq = 1 THEN 600 ELSE 0 END
+                   WHEN f.IsTouchingBreakDay = 1 AND f.LongestShiftSeq = 1
+                       THEN CASE WHEN f.RowTotalWorkingTimeAdj >= f.TouchBreakDeductMin THEN f.RowTotalWorkingTimeAdj - f.TouchBreakDeductMin ELSE 0 END
                    WHEN f.HasTxShift = 1 AND f.HasAnyPunch = 1 AND f.DailyTotalTimeAdj < 600
                        THEN f.RowTotalWorkingTimeAdj + CASE WHEN f.LongestShiftSeq = 1 THEN 600 - f.DailyTotalTimeAdj ELSE 0 END
                    ELSE f.RowTotalWorkingTimeAdj
                END AS EffRowTotalAdj,
                CASE
                    WHEN f.IsFixed10hEmp = 1 AND f.HasAnyPunch = 1 THEN CASE WHEN f.LongestShiftSeq = 1 THEN 600 ELSE 0 END
+                   WHEN f.IsTouchingBreakDay = 1 AND f.LongestShiftSeq = 1
+                       THEN CASE WHEN f.RowTotalWorkingTimeRaw >= f.TouchBreakDeductMin THEN f.RowTotalWorkingTimeRaw - f.TouchBreakDeductMin ELSE 0 END
                    WHEN f.HasTxShift = 1 AND f.HasAnyPunch = 1 AND f.DailyTotalTimeRaw < 600
                        THEN f.RowTotalWorkingTimeRaw + CASE WHEN f.LongestShiftSeq = 1 THEN 600 - f.DailyTotalTimeRaw ELSE 0 END
                    ELSE f.RowTotalWorkingTimeRaw
                END AS EffRowTotalRaw,
                CASE
                    WHEN f.IsFixed10hEmp = 1 AND f.HasAnyPunch = 1 THEN CASE WHEN f.LongestShiftSeq = 1 THEN 600 ELSE 0 END
+                   WHEN f.IsTouchingBreakDay = 1 AND f.LongestShiftSeq = 1
+                       THEN CASE WHEN f.RowDayMinutesAdj >= f.TouchBreakDeductMin THEN f.RowDayMinutesAdj - f.TouchBreakDeductMin ELSE 0 END
                    WHEN f.HasTxShift = 1 AND f.HasAnyPunch = 1 AND f.DailyTotalTimeAdj < 600
                        THEN f.RowDayMinutesAdj + CASE WHEN f.LongestShiftSeq = 1 THEN 600 - f.DailyTotalTimeAdj ELSE 0 END
                    ELSE f.RowDayMinutesAdj
                END AS EffRowDayBaseAdj,
                CASE
                    WHEN f.IsFixed10hEmp = 1 AND f.HasAnyPunch = 1 THEN CASE WHEN f.LongestShiftSeq = 1 THEN 600 ELSE 0 END
+                   WHEN f.IsTouchingBreakDay = 1 AND f.LongestShiftSeq = 1
+                       THEN CASE WHEN f.RowDayMinutesRaw >= f.TouchBreakDeductMin THEN f.RowDayMinutesRaw - f.TouchBreakDeductMin ELSE 0 END
                    WHEN f.HasTxShift = 1 AND f.HasAnyPunch = 1 AND f.DailyTotalTimeRaw < 600
                        THEN f.RowDayMinutesRaw + CASE WHEN f.LongestShiftSeq = 1 THEN 600 - f.DailyTotalTimeRaw ELSE 0 END
                    ELSE f.RowDayMinutesRaw
@@ -725,10 +762,11 @@ BEGIN
                END AS EffRowNightRaw,
                CASE
                    WHEN f.IsFixed10hEmp = 1 AND f.HasAnyPunch = 1 THEN 600
+                   WHEN f.IsTouchingBreakDay = 1 THEN f.DailyTotalTimeAdj - f.TouchBreakDeductMin
                    WHEN f.HasTxShift = 1 AND f.HasAnyPunch = 1 AND f.DailyTotalTimeAdj < 600 THEN 600
                    ELSE f.DailyTotalTimeAdj
                END AS EffDailyTotalTimeAdj
-        FROM CTE_DailyFlags f
+        FROM CTE_BreakFlagged f
     ),
     CTE_EffCumulative AS (
         SELECT a.*,
@@ -751,7 +789,8 @@ BEGIN
            CASE WHEN EffRowDayBaseAdj >= RowOTAdj THEN EffRowDayBaseAdj - RowOTAdj ELSE 0 END AS RowDayMinutesAdj,
            EffRowNightRaw AS RowNightMinutesRaw, EffRowNightAdj AS RowNightMinutesAdj,
            CASE WHEN LongestShiftSeq = 1 THEN CAST(ROUND(CASE WHEN EffDailyTotalTimeAdj >= 480 THEN 1.00 ELSE EffDailyTotalTimeAdj / 480.0 END, 2) AS DECIMAL(10,2)) ELSE 0.00 END AS totalManDay,
-           punchStatusFlag
+           punchStatusFlag,
+           MainShiftCount, ExtraShiftMinsAdj, IsTouchingBreakDay, TouchBreakDeductMin, DailyTotalTimeAdj, EffDailyTotalTimeAdj, IsFixed10hEmp, MinMainEnd, MaxMainStart, FirstMainInAdj, LastMainOutAdj
     INTO #FinalPayrollRows
     FROM CTE_FinalBuckets;
 
@@ -789,6 +828,84 @@ BEGIN
             RowTotalWorkingTimeRaw, RowTotalWorkingTimeAdj, RowOTRaw, RowOTAdj,
             RowDayMinutesRaw, RowDayMinutesAdj, RowNightMinutesRaw, RowNightMinutesAdj, totalManDay, punchStatusFlag
         FROM #FinalPayrollRows;
+
+    /* 6. STAGE: RULE TRACEABILITY (BR-01..BR-03, 1 row per employee x date x ruleId) */
+    IF OBJECT_ID('dbo.tbl_AttendanceRuleTrace', 'U') IS NOT NULL
+    BEGIN
+        ;WITH DaySummary AS (
+            SELECT
+                employeeNum,
+                attendanceDate,
+                CASE WHEN MIN(shiftAssigned) = MAX(shiftAssigned) THEN MIN(shiftAssigned) ELSE CONCAT(MIN(shiftAssigned), N', ', MAX(shiftAssigned)) END AS shifts,
+                MAX(MainShiftCount) AS mainCnt,
+                MAX(ExtraShiftMinsAdj) AS extraMin,
+                MAX(IsTouchingBreakDay) AS isTouchBreak,
+                MAX(TouchBreakDeductMin) AS deductMin,
+                MAX(DailyTotalTimeAdj) AS beforeMin,
+                MAX(EffDailyTotalTimeAdj) AS finalMin,
+                MAX(IsFixed10hEmp) AS isFixed10h,
+                CONVERT(VARCHAR(5), MIN(MinMainEnd), 108) AS mainEnd1,
+                CONVERT(VARCHAR(5), MAX(MaxMainStart), 108) AS mainStart2,
+                CONVERT(VARCHAR(5), MIN(FirstMainInAdj), 108) AS firstIn,
+                CONVERT(VARCHAR(5), MAX(LastMainOutAdj), 108) AS lastOut
+            FROM #FinalPayrollRows
+            GROUP BY employeeNum, attendanceDate
+        )
+        INSERT INTO dbo.tbl_AttendanceRuleTrace (
+            runId, runMode, employeeNum, attendanceDate, ruleId, ruleVersion, status,
+            inputJson, reason, beforeMinutes, deltaMinutes, afterMinutes, formula, finalMinutes
+        )
+        SELECT @RunId, @RunMode, d.employeeNum, d.attendanceDate, r.ruleId, 'v1.0', r.status,
+               CONCAT('{"shifts":"', REPLACE(d.shifts, '"', ''), '","in":"', ISNULL(d.firstIn, ''), '","out":"', ISNULL(d.lastOut, ''), '","mainCnt":', d.mainCnt, ',"extraMin":', d.extraMin, '}'),
+               r.reason, r.beforeMin, r.deltaMin, r.afterMin, r.formula, d.finalMin
+        FROM DaySummary d
+        CROSS APPLY (
+            SELECT
+                'BR-01.1' AS ruleId,
+                CASE WHEN d.isFixed10h = 1 THEN 'N/A' WHEN d.mainCnt = 2 AND d.mainEnd1 = d.mainStart2 THEN 'PASS' ELSE 'FAIL' END AS status,
+                CASE WHEN d.isFixed10h = 1 THEN N'NV cố định 10h (AUTO_10H) — không áp dụng.'
+                     WHEN d.mainCnt = 2 AND d.mainEnd1 = d.mainStart2 THEN CONCAT(N'Hai ca liên tiếp: ', d.mainEnd1, N' = ', d.mainStart2)
+                     ELSE CONCAT(N'Số ca chính = ', d.mainCnt, N', không có biên liền kề.') END AS reason,
+                d.beforeMin AS beforeMin, 0 AS deltaMin, d.beforeMin AS afterMin,
+                N'mainCnt=2 AND shift1End=shift2Start' AS formula
+            UNION ALL
+            SELECT
+                'BR-01.2',
+                CASE WHEN d.isFixed10h = 1 THEN 'N/A' WHEN d.isTouchBreak = 1 THEN 'PASS' ELSE 'FAIL' END,
+                CASE WHEN d.isFixed10h = 1 THEN N'AUTO_10H — không trừ nghỉ.'
+                     WHEN d.isTouchBreak = 1 THEN N'Chưa trừ giờ nghỉ tự nhiên (gap=0); áp dụng trừ 60 phút một lần.'
+                     ELSE N'Không thuộc diện trừ nghỉ cố định 60 phút.' END,
+                d.beforeMin, 0, d.beforeMin, N'naturalGap=0 -> deduct=MAX(0, 60-gap)'
+            UNION ALL
+            SELECT
+                'BR-02.1',
+                CASE WHEN d.mainCnt = 2 THEN 'PASS' ELSE 'FAIL' END,
+                CONCAT(N'Số ca chính trong ngày: ', d.mainCnt, N' (', d.shifts, N')'),
+                d.beforeMin, 0, d.beforeMin, N'mainCnt = 2'
+            UNION ALL
+            SELECT
+                'BR-02.2',
+                CASE WHEN d.isTouchBreak = 1 THEN 'PASS' ELSE 'N/A' END,
+                CASE WHEN d.isTouchBreak = 1 THEN CONCAT(ISNULL(d.lastOut, ''), N' - ', ISNULL(d.firstIn, ''), N' = ', d.beforeMin, N' phút')
+                     ELSE N'Tính theo từng ca riêng lẻ.' END,
+                d.beforeMin, 0, d.beforeMin, N'lastOut - firstIn (before break)'
+            UNION ALL
+            SELECT
+                'BR-02.3',
+                CASE WHEN d.isFixed10h = 1 THEN 'N/A' WHEN d.isTouchBreak = 1 THEN 'PASS' ELSE 'N/A' END,
+                CASE WHEN d.isFixed10h = 1 THEN N'AUTO_10H — giữ cố định 600 phút.'
+                     WHEN d.isTouchBreak = 1 THEN CONCAT(d.beforeMin, N' - ', d.deductMin, N' = ', d.beforeMin - d.deductMin, N' phút')
+                     ELSE N'Không trừ 60 phút.' END,
+                d.beforeMin, -d.deductMin, d.beforeMin - d.deductMin, N'beforeMinutes - deductMinutes'
+            UNION ALL
+            SELECT
+                'BR-03.1',
+                CASE WHEN d.extraMin > 0 THEN 'PASS' ELSE 'FAIL' END,
+                CASE WHEN d.extraMin > 0 THEN CONCAT(N'Phát sinh ngoài ca chính: +', d.extraMin, N' phút')
+                     ELSE N'Không phát sinh giờ ngoài ca chính.' END,
+                d.finalMin - d.extraMin, d.extraMin, d.finalMin, N'mainMinutes + approvedExtraMinutes'
+        ) r;
+    END;
 
     DROP TABLE #EmployeePunches;
     DROP TABLE #ShiftEdges;

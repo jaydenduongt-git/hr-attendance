@@ -616,6 +616,12 @@ class ShiftPunchRulesTests(unittest.TestCase):
         self.assertIn("CTE_TouchingMeta AS", sql_text)
         self.assertIn("WHEN f.UseTouchBlock = 1 AND f.BlockTotal >= 4 THEN '4 Punches'", sql_text)
         self.assertIn("WHEN f.UseTouchBlock = 1 AND f.BlockTotal IN (2, 3) THEN 'Paired Punches'", sql_text)
+        # BR-01..BR-03: fixed 60m break deduction on touching 2-shift pairs + Rule Traceability
+        self.assertIn("CTE_BreakFlagged AS", sql_text)
+        self.assertIn("THEN 60 ELSE 0 END AS TouchBreakDeductMin", sql_text)
+        self.assertIn("INSERT INTO dbo.tbl_AttendanceRuleTrace", sql_text)
+        for rule_id in ("BR-01.1", "BR-01.2", "BR-02.1", "BR-02.2", "BR-02.3", "BR-03.1"):
+            self.assertIn(f"'{rule_id}'", sql_text)
         # 2-punch first/last selection must check original TotalPunches > 2
         self.assertIn("c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2", sql_text)
         # Midnight +86400 rollover must guard against clamping inversions while preserving midnight OT

@@ -80,6 +80,27 @@ GROUP BY n.MaNhanVien, CAST(c.GioCham AS DATE)
 HAVING COUNT(DISTINCT LTRIM(RTRIM(c.TenMay))) >= 2
 """
 
+RULE_TRACE_SQL = """
+SELECT
+    attendanceDate AS [Ngày Làm],
+    employeeNum    AS [Mã Nhân Viên],
+    ruleId         AS [Rule ID],
+    ruleVersion    AS [Phiên Bản],
+    status         AS [Kết Quả],
+    reason         AS [Giải Thích],
+    beforeMinutes  AS [Phút Trước],
+    deltaMinutes   AS [Điều Chỉnh (Phút)],
+    afterMinutes   AS [Phút Sau],
+    formula        AS [Công Thức],
+    finalMinutes   AS [Phút Cuối Ngày],
+    inputJson      AS [Dữ Liệu Đầu Vào],
+    createdDate    AS [Thời Gian Tạo]
+FROM dbo.vw_AttendanceRuleTraceCurrent
+WHERE runMode = 'FINAL'
+  AND attendanceDate BETWEEN :start_date AND :end_date
+ORDER BY attendanceDate, employeeNum, ruleId
+"""
+
 # PMK_THEME — Editorial high-contrast, pure white data cells, Tufte horizontal rules + emerald/gold accents
 HEADER_FILL = PatternFill("solid", fgColor="1B4332")
 GOLD_FILL = PatternFill("solid", fgColor="D4A338")
@@ -1160,6 +1181,57 @@ def _build_tong_cong_sheet(
         ws.column_dimensions[get_column_letter(col_idx)].width = col_widths.get(col_idx, 5.5)
 
 
+def _style_rule_trace_sheet(ws, trace_df: pd.DataFrame, *, title: str, subtitle: str) -> None:
+    """Populate the per-employee, per-day, per-Rule-ID traceability tab."""
+    ws.views.sheetView[0].showGridLines = False
+    ws.sheet_properties.tabColor = "2D6A4F"
+    ws["A1"] = title
+    ws["A1"].font = TITLE_FONT
+    ws["A2"] = subtitle
+    ws["A2"].font = SUBTITLE_FONT
+    ws.row_dimensions[1].height = 28
+    ws.row_dimensions[2].height = 18
+
+    cols = list(trace_df.columns)
+    ws.row_dimensions[4].height = 26
+    for ci, h in enumerate(cols, 1):
+        c = ws.cell(4, ci, h)
+        c.fill = HEADER_FILL
+        c.font = HEADER_FONT
+        c.border = HEADER_BORDER
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+    pass_fill = PatternFill("solid", fgColor="D1FAE5")
+    fail_fill = PatternFill("solid", fgColor="FEE2E2")
+    na_fill = PatternFill("solid", fgColor="F3F4F6")
+
+    for ri, row in enumerate(trace_df.itertuples(index=False), start=5):
+        rf = ZEBRA_FILL if ri % 2 == 1 else WHITE_FILL
+        for ci, val in enumerate(row, 1):
+            c = ws.cell(ri, ci, None if pd.isna(val) else val)
+            c.font = BODY_FONT
+            c.fill = rf
+            c.border = CELL_BORDER
+            if ci in (1, 2, 3, 4, 5):
+                c.alignment = Alignment(horizontal="center", vertical="center")
+            elif ci in (7, 8, 9, 11):
+                c.alignment = Alignment(horizontal="right", vertical="center")
+                c.number_format = '#,##0;(#,##0);"-"'
+            else:
+                c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=False)
+            if ci == 5:
+                st = str(val or "").strip().upper()
+                c.fill = pass_fill if st == "PASS" else (fail_fill if st == "FAIL" else na_fill)
+                c.font = BOLD_FONT
+
+    widths = [12, 13, 10, 10, 10, 42, 11, 13, 11, 28, 12, 42, 20]
+    for ci, w in enumerate(widths[: len(cols)], 1):
+        ws.column_dimensions[get_column_letter(ci)].width = w
+    ws.freeze_panes = "D5"
+    if len(trace_df) > 0:
+        ws.auto_filter.ref = f"A4:{get_column_letter(len(cols))}{4 + len(trace_df)}"
+
+
 def export_workbook(
     detail_df: pd.DataFrame,
     out_path: Path,
@@ -1168,6 +1240,7 @@ def export_workbook(
     *,
     include_business_rules: bool = True,
     multi_branch_days: set[tuple[str, date]] | None = None,
+    rule_trace_df: pd.DataFrame | None = None,
 ) -> Path:
     """Create a branded PMK_THEME Excel workbook with optional hidden 'Quy Tắc Nghiệp Vụ' tab."""
     wb = Workbook()
@@ -1184,6 +1257,7 @@ def export_workbook(
     detail_ws = wb.create_sheet(title="Daily Detail")
     action_ws = wb.create_sheet(title="Action Items")
     dash_ws = wb.create_sheet(title="Dashboard")
+    trace_ws = wb.create_sheet(title="Rule Trace") if rule_trace_df is not None and not rule_trace_df.empty else None
 
     rules_ws = wb.create_sheet(title="Quy Tắc Nghiệp Vụ") if include_business_rules else None
 
@@ -1233,6 +1307,13 @@ def export_workbook(
         else:
             month_df = detail_df.iloc[0:0]
         _build_tong_cong_sheet(tc_ws, month_df, m, subtitle=subtitle, multi_branch_days=multi_branch_days)
+    if trace_ws is not None and rule_trace_df is not None:
+        _style_rule_trace_sheet(
+            trace_ws,
+            rule_trace_df,
+            title="PHÚ MINH KHANG — BUSINESS RULE TRACEABILITY (BR-01..BR-03)",
+            subtitle=f"{subtitle} | Source: dbo.vw_AttendanceRuleTraceCurrent",
+        )
     if rules_ws is not None:
         _style_business_rules_sheet(rules_ws, subtitle=subtitle)
         rules_ws.sheet_state = "hidden"
@@ -1267,6 +1348,13 @@ def main(argv=None) -> int:
         mb_rows = pd.read_sql_query(
             text(MULTI_BRANCH_SQL), engine, params={"start_date": args.start_date, "end_date": args.end_date}
         )
+        try:
+            rule_trace_df: pd.DataFrame | None = pd.read_sql_query(
+                text(RULE_TRACE_SQL), engine, params={"start_date": args.start_date, "end_date": args.end_date}
+            )
+        except Exception as exc:
+            log.warning("Rule Trace view unavailable (skipping tab): %s", exc)
+            rule_trace_df = None
     finally:
         engine.dispose()
 
@@ -1276,7 +1364,14 @@ def main(argv=None) -> int:
             parsed_dt = pd.to_datetime(dt_val).date()
             multi_branch_days.add((str(emp_val).strip().upper(), parsed_dt))
 
-    export_workbook(detail_df, out_path, args.start_date, args.end_date, multi_branch_days=multi_branch_days)
+    export_workbook(
+        detail_df,
+        out_path,
+        args.start_date,
+        args.end_date,
+        multi_branch_days=multi_branch_days,
+        rule_trace_df=rule_trace_df,
+    )
     log.info("Exported %d detail rows to %s", len(detail_df), out_path)
     return 0
 

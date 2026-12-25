@@ -81,6 +81,7 @@ STAGE_TYPES = {
     "approvedBy": NVARCHAR(255),
     "ReviewedBy": NVARCHAR(255),
     "notes": NVARCHAR(1000),
+    "extraShiftFlag": Boolean(),
 }
 
 
@@ -296,6 +297,7 @@ def parse_rows(rows: list, valid_shifts: set[str], window_all: bool):
             "approvedBy": clean_sheet_val(row["Người Duyệt"]) or None,
             "ReviewedBy": reviewer,
             "notes": clean_sheet_val(row["Ghi Chú"]) or None,
+            "extraShiftFlag": 1 if to_bit(row.get("Ca Phát Sinh", "")) == 1 else 0,
             "_row": row_number,
         }
 
@@ -420,7 +422,7 @@ def build_sql(stage: str, allow_soft_delete: bool) -> str:
 
     same_day = f"{key('t.employeeNum')} = {key('s.employeeNum')} AND CAST(t.attendanceDate AS DATE) = CAST(s.attendanceDate AS DATE)"
     same_row = f"{same_day} AND {key('t.shiftAssigned')} = {key('s.shiftAssigned')}"
-    text_cols = ["employeeName", "employeeNickName", "allowCheckInEarly", "allowCheckOutLate", "approvedBy", "ReviewedBy", "notes"]
+    text_cols = ["employeeName", "employeeNickName", "allowCheckInEarly", "allowCheckOutLate", "approvedBy", "ReviewedBy", "notes", "extraShiftFlag"]
     differs = [
         f"ISNULL(CAST(t.{c} AS NVARCHAR(4000)), N'') <> ISNULL(CAST(s.{c} AS NVARCHAR(4000)), N'')"
         for c in text_cols
@@ -449,7 +451,7 @@ def build_sql(stage: str, allow_soft_delete: bool) -> str:
 
     SELECT s.employeeNum, s.employeeName, s.employeeNickName, CAST(s.attendanceDate AS DATE) AS attendanceDate,
            s.shiftAssigned, s.allowCheckInEarly, s.allowCheckOutLate,
-           s.approvedBy, s.ReviewedBy, s.notes,
+           s.approvedBy, s.ReviewedBy, s.notes, ISNULL(s.extraShiftFlag, 0) AS extraShiftFlag,
            CAST(b.GioVaoLamViec AS TIME) AS GioVaoLamViec,
            CAST(b.GioKetThucLamViec AS TIME) AS GioKetThucLamViec
     INTO #src
@@ -473,16 +475,17 @@ def build_sql(stage: str, allow_soft_delete: bool) -> str:
        SET t.employeeName = s.employeeName, t.employeeNickName = s.employeeNickName,
            t.shiftStartTime = s.GioVaoLamViec, t.shiftEndTime = s.GioKetThucLamViec,
            t.allowCheckInEarly = s.allowCheckInEarly, t.allowCheckOutLate = s.allowCheckOutLate,
-           t.approvedBy = s.approvedBy, t.ReviewedBy = s.ReviewedBy, t.notes = s.notes, t.IsDeleted = 0
+           t.approvedBy = s.approvedBy, t.ReviewedBy = s.ReviewedBy, t.notes = s.notes,
+           t.extraShiftFlag = s.extraShiftFlag, t.IsDeleted = 0
     FROM {TARGET} AS t JOIN #src AS s ON {same_row}
     WHERE ISNULL(t.IsDeleted, 0) <> 0 OR {' OR '.join(differs)};
     SET @updated = @@ROWCOUNT;
 
     INSERT INTO {TARGET}
         (employeeNum, employeeName, employeeNickName, shiftStartTime, shiftEndTime,
-         allowCheckInEarly, allowCheckOutLate, attendanceDate, shiftAssigned, approvedBy, ReviewedBy, notes, IsDeleted)
+         allowCheckInEarly, allowCheckOutLate, attendanceDate, shiftAssigned, approvedBy, ReviewedBy, notes, extraShiftFlag, IsDeleted)
     SELECT s.employeeNum, s.employeeName, s.employeeNickName, s.GioVaoLamViec, s.GioKetThucLamViec,
-           s.allowCheckInEarly, s.allowCheckOutLate, s.attendanceDate, s.shiftAssigned, s.approvedBy, s.ReviewedBy, s.notes, 0
+           s.allowCheckInEarly, s.allowCheckOutLate, s.attendanceDate, s.shiftAssigned, s.approvedBy, s.ReviewedBy, s.notes, s.extraShiftFlag, 0
     FROM #src AS s
     WHERE NOT EXISTS (SELECT 1 FROM {TARGET} AS t WITH (UPDLOCK, HOLDLOCK) WHERE {same_row});
     SET @inserted = @@ROWCOUNT;

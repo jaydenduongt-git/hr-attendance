@@ -600,6 +600,64 @@ BEGIN
     FROM CTE_Paired p
     WHERE p.clockOutDate IS NULL OR p.secs >= 1800;
 
+    /* 2c. AUTO-ADD LEFTOVER PUNCH PAIRS WHEN 'Ca Phát Sinh' = 1 ON REGULAR SCHEDULE ROW
+       (Manual PHAT_SINH rows always win and skip auto-pairing for that employee-day.) */
+    IF COL_LENGTH('dbo.tbl_attendanceSchedDailyApproved', 'extraShiftFlag') IS NOT NULL
+    BEGIN
+        INSERT INTO dbo.stg_AttendanceProcessedPunches
+        SELECT
+            900000000 + ROW_NUMBER() OVER (ORDER BY c.attendanceDate, c.employeeNum, c.clockInDate) AS attendanceRowId,
+            c.employeeNum,
+            nv.TenNhanVien AS employeeName,
+            nv.TenChamCong AS employeeNickName,
+            CAST(nv.MaChamCong AS VARCHAR(50)) AS deviceEmployeeCode,
+            pb.TenPhongBan AS deptName,
+            nv.ChucVu AS title,
+            kv.TenKhuVuc AS branch,
+            c.attendanceDate,
+            DATENAME(WEEKDAY, c.attendanceDate) AS dayOfWeekName,
+            CONCAT('PHAT_SINH_AUTO_', REPLACE(CONVERT(VARCHAR(5), c.clockInDate, 108), ':', '')) AS shiftAssigned,
+            CAST(c.clockInDate AS TIME) AS shiftStartTime,
+            CAST(c.clockOutDate AS TIME) AS shiftEndTime,
+            1 AS totalShiftsWorked,
+            1 AS allowCheckInEarly,
+            1 AS allowCheckOutLate,
+            CAST(c.clockInDate AS TIME) AS clock1,
+            CAST(c.clockInDate AS TIME) AS clock1Adj,
+            CAST(c.clockOutDate AS TIME) AS clock2,
+            CAST(c.clockOutDate AS TIME) AS clock2Adj,
+            NULL AS clock3, NULL AS clock3Adj,
+            NULL AS clock4, NULL AS clock4Adj,
+            'Paired Punches' AS punchStatusFlag
+        FROM dbo.tbl_AttendanceExtraShiftCandidate c
+        INNER JOIN #EligibleDates ed ON ed.attendanceDate = c.attendanceDate
+        INNER JOIN (
+            SELECT employeeNum, CAST(attendanceDate AS DATE) AS attendanceDate
+            FROM dbo.tbl_attendanceSchedDailyApproved
+            WHERE ISNULL(IsDeleted, 0) = 0
+              AND ISNULL(extraShiftFlag, 0) = 1
+            GROUP BY employeeNum, CAST(attendanceDate AS DATE)
+        ) fl ON fl.employeeNum = c.employeeNum AND fl.attendanceDate = c.attendanceDate
+        OUTER APPLY (
+            SELECT TOP 1 n.MaChamCong, n.TenNhanVien, n.TenChamCong, n.MaKhuVuc, n.MaPhongBan, n.ChucVu
+            FROM dbo.NHANVIEN n
+            WHERE n.MaNhanVien = c.employeeNum
+            ORDER BY CASE WHEN n.MaNhanVien = c.employeeNum THEN 0 ELSE 1 END
+        ) nv
+        LEFT JOIN dbo.PHONGBAN pb ON pb.MaPhongBan = nv.MaPhongBan
+        LEFT JOIN dbo.KHUVUC kv ON kv.MaKhuVuc = nv.MaKhuVuc
+        WHERE c.runMode = @RunMode
+          AND c.isPaired = 1
+          AND c.candidateStatus = 'ELIGIBLE'
+          AND c.candidateMinutes BETWEEN 30 AND 960
+          AND NOT EXISTS (
+              SELECT 1 FROM dbo.stg_AttendanceProcessedPunches existing
+              WHERE existing.employeeNum = c.employeeNum
+                AND existing.attendanceDate = c.attendanceDate
+                AND existing.shiftAssigned LIKE 'PHAT_SINH%'
+          );
+    END;
+
     /* 3. STAGE: TIME CALCS */
     TRUNCATE TABLE dbo.stg_AttendanceTimeCalcs;
     WITH CTE_Intervals AS (
@@ -872,6 +930,13 @@ BEGIN
             WHERE nv.MaNhanVien = d.employeeNum
               AND CAST(cio.GioCham AS DATE) = d.attendanceDate
         ) rp
+        OUTER APPLY (
+            SELECT MAX(CAST(ISNULL(sc.extraShiftFlag, 0) AS INT)) AS hasExtraFlag
+            FROM dbo.tbl_attendanceSchedDailyApproved sc
+            WHERE sc.employeeNum = d.employeeNum
+              AND CAST(sc.attendanceDate AS DATE) = d.attendanceDate
+              AND ISNULL(sc.IsDeleted, 0) = 0
+        ) ef
         CROSS APPLY (
             SELECT
                 'BR-00.1' AS ruleId,
@@ -924,10 +989,13 @@ BEGIN
             UNION ALL
             SELECT
                 'BR-03.1',
-                CASE WHEN d.extraMin > 0 THEN 'PASS' ELSE 'FAIL' END,
+                CASE WHEN d.extraMin > 0 THEN 'PASS'
+                     WHEN ISNULL(ef.hasExtraFlag, 0) = 1 THEN 'FAIL'
+                     ELSE 'N/A' END,
                 CASE WHEN d.extraMin > 0 THEN CONCAT(N'Phát sinh ngoài ca chính: +', d.extraMin, N' phút')
-                     ELSE N'Không phát sinh giờ ngoài ca chính.' END,
-                d.finalMin - d.extraMin, d.extraMin, d.finalMin, N'mainMinutes + approvedExtraMinutes'
+                     WHEN ISNULL(ef.hasExtraFlag, 0) = 1 THEN N'Đã gắn cờ Ca Phát Sinh=1 nhưng không tìm thấy cặp punch hợp lệ (>=30 phút).'
+                     ELSE N'Không gắn cờ Ca Phát Sinh.' END,
+                d.finalMin - d.extraMin, d.extraMin, d.finalMin, N'mainMinutes + extraMinutes'
         ) r;
     END;
 

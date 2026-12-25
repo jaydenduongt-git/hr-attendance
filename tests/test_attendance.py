@@ -625,6 +625,9 @@ class ShiftPunchRulesTests(unittest.TestCase):
         # Gapped 2-punch pair pooling (0 < gap <= 120m, BlockTotal = 2 only)
         self.assertIn("IsGappedPair", sql_text)
         self.assertIn("p.IsGappedPair = 1 AND p.BlockTotal = 2", sql_text)
+        # Auto extra shift (BR-03) when extraShiftFlag = 1 on regular shift row
+        self.assertIn("PHAT_SINH_AUTO_", sql_text)
+        self.assertIn("extraShiftFlag", sql_text)
         # 2-punch first/last selection must check original TotalPunches > 2
         self.assertIn("c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2", sql_text)
         # Midnight +86400 rollover must guard against clamping inversions while preserving midnight OT

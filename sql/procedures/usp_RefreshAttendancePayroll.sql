@@ -755,10 +755,10 @@ BEGIN
                DATEADD(HOUR, 30, CAST(p.attendanceDate AS DATETIME)) AS d2_start,
                DATEADD(HOUR, 46, CAST(p.attendanceDate AS DATETIME)) AS d2_end,
                CASE WHEN p.clock1Adj IS NOT NULL AND p.clock2Adj IS NOT NULL AND p.clock3Adj IS NOT NULL AND p.clock4Adj IS NOT NULL
-                    THEN CASE WHEN p.clock2Adj < p.clock1Adj THEN DATEDIFF(SECOND, p.clock1Adj, p.clock2Adj) + 86400 ELSE DATEDIFF(SECOND, p.clock1Adj, p.clock2Adj) END
+                    THEN CASE WHEN p.clock2Adj < p.clock1Adj THEN CASE WHEN p.clock2 < p.clock1 AND (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL) THEN DATEDIFF(SECOND, p.clock1Adj, p.clock2Adj) + 86400 ELSE 0 END ELSE DATEDIFF(SECOND, p.clock1Adj, p.clock2Adj) END
                     WHEN p.clock1Adj IS NOT NULL AND COALESCE(p.clock4Adj, p.clock2Adj) IS NOT NULL THEN CASE WHEN COALESCE(p.clock4Adj, p.clock2Adj) < p.clock1Adj THEN CASE WHEN (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL OR (COALESCE(p.clock4, p.clock2) < p.clock1 AND DATEDIFF(SECOND, p.clock1Adj, COALESCE(p.clock4Adj, p.clock2Adj)) + 86400 <= 57600)) THEN DATEDIFF(SECOND, p.clock1Adj, COALESCE(p.clock4Adj, p.clock2Adj)) + 86400 ELSE 0 END ELSE DATEDIFF(SECOND, p.clock1Adj, COALESCE(p.clock4Adj, p.clock2Adj)) END ELSE 0 END AS p1_a,
                CASE WHEN p.clock1Adj IS NOT NULL AND p.clock2Adj IS NOT NULL AND p.clock3Adj IS NOT NULL AND p.clock4Adj IS NOT NULL
-                    THEN CASE WHEN p.clock4Adj < p.clock3Adj THEN DATEDIFF(SECOND, p.clock3Adj, p.clock4Adj) + 86400 ELSE DATEDIFF(SECOND, p.clock3Adj, p.clock4Adj) END
+                    THEN CASE WHEN p.clock4Adj < p.clock3Adj THEN CASE WHEN p.clock4 < p.clock3 AND (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL) THEN DATEDIFF(SECOND, p.clock3Adj, p.clock4Adj) + 86400 ELSE 0 END ELSE DATEDIFF(SECOND, p.clock3Adj, p.clock4Adj) END
                     ELSE 0 END AS p2_a,
                CASE WHEN p.clock1 IS NOT NULL AND p.clock2 IS NOT NULL AND p.clock3 IS NOT NULL AND p.clock4 IS NOT NULL
                     THEN CASE WHEN p.clock2 < p.clock1 THEN DATEDIFF(SECOND, p.clock1, p.clock2) + 86400 ELSE DATEDIFF(SECOND, p.clock1, p.clock2) END
@@ -1081,13 +1081,15 @@ BEGIN
             SELECT
                 'BR-00.1' AS ruleId,
                 CASE WHEN ISNULL(rp.rawCnt, 0) >= 2 AND d.finalMin = 0 THEN 'FAIL'
+                     WHEN d.finalMin > 960 AND d.isFixed10h = 0 THEN 'FAIL'
                      WHEN ISNULL(rp.rawCnt, 0) >= 2 THEN 'PASS'
                      ELSE 'N/A' END AS status,
                 CASE WHEN ISNULL(rp.rawCnt, 0) >= 2 AND d.finalMin = 0 THEN CONCAT(N'CẢNH BÁO: Có ', rp.rawCnt, N' lần chấm nhưng 0 phút tính lương!')
+                     WHEN d.finalMin > 960 AND d.isFixed10h = 0 THEN CONCAT(N'CẢNH BÁO: Tổng giờ bất thường > 16h (', d.finalMin, N' phút) — kiểm tra tràn qua nửa đêm!')
                      WHEN ISNULL(rp.rawCnt, 0) >= 2 THEN CONCAT(N'Có ', rp.rawCnt, N' lần chấm và ', d.finalMin, N' phút tính lương.')
                      ELSE CONCAT(N'Chỉ có ', ISNULL(rp.rawCnt, 0), N' lần chấm gốc.') END AS reason,
                 d.finalMin AS beforeMin, 0 AS deltaMin, d.finalMin AS afterMin,
-                N'rawPunchCount>=2 => finalMinutes>0' AS formula
+                N'rawPunchCount>=2 => 0<finalMinutes<=960' AS formula
             UNION ALL
             SELECT
                 'BR-00.2',

@@ -670,10 +670,12 @@ class ShiftPunchRulesTests(unittest.TestCase):
         self.assertIn("DATEDIFF(SECOND, p.clock3Adj, p.clock4Adj)", sql_text)
         self.assertIn("END AS p2_a,", sql_text)
         self.assertIn("END AS p2_r,", sql_text)
-        # Hybrid non-destructive punch debounce (15m=900s clusters) + BR-00.2 audit trace
+        # Hybrid non-destructive punch debounce (15m=900s clusters) + BR-00.2 audit trace + 4-punch clamping rollover guard + >16h BR-00.1 check
         self.assertIn("DATEDIFF(SECOND, s.prev_dt, s.GioCham) > 900", sql_text)
         self.assertIn("HAVING COUNT(DISTINCT cl.clusterId) = 4", sql_text)
         self.assertIn("'BR-00.2'", sql_text)
+        self.assertIn("p.clock2 < p.clock1 AND (p.shiftEndTime < p.shiftStartTime OR p.shiftStartTime IS NULL)", sql_text)
+        self.assertIn("WHEN d.finalMin > 960 AND d.isFixed10h = 0 THEN 'FAIL'", sql_text)
         # %TX% 10h floor requires >= 4 raw punches (2-punch days pay actual time)
         self.assertIn("CTE_DailyPunchCounts AS", sql_text)
         self.assertIn("f.HasTxShift = 1 AND f.DailyRawPunchCount >= 4 AND f.DailyTotalTimeAdj < 600", sql_text)

@@ -1,6 +1,6 @@
 # PMK Chấm Công — Tài Liệu Nghiệp Vụ (BRD), Tổng Hợp Các Bản Sửa Lỗi & Hướng Dẫn HR Duyệt Tab `Reviewed`
 
-> **Ngày cập nhật:** `2026-12-25` · **Kho mã nguồn:** `hr-attendance` (`main` @ `9cf6850`, CI `51724081400` **thành công**)  
+> **Ngày cập nhật:** `2026-12-25` · **Kho mã nguồn:** `hr-attendance` (`main`)  
 > **Số liệu thực tế đã đối chiếu (`FINAL` 2026-12-01..2026-12-20):** `1.360` dòng chi tiết · **`9.285,77 giờ` (`557.146 phút`)** · Kỳ `2026-11` vẫn ở trạng thái `LOCKED` (`1.800` dòng, không bị ảnh hưởng).  
 > **Báo cáo Excel mới nhất:**
 > - `~/Documents/pmk_exports/attendance_payroll_2026-12-01_2026-12-20.xlsx`
@@ -21,6 +21,9 @@
 | 7 | `282ff49` | Ca chồng lấn (vd: `04:30–13:00` và `09:00–17:00`) bị tính `0 phút`, không muốn thêm mã ca mới vào `CaLamViecNew` | **Option B:** Cho phép dòng `PHAT_SINH_*` duyệt tay (loại trừ `PHAT_SINH_AUTO_*`) ghép với 1 ca chính liền kề (`gap = 0`, `Vào Sớm = 0, Về Trễ = 0`) và trừ nghỉ 60p theo `BR-01` | `PMK00182` ngày `17/12` & `18/12`: `0p → 690p (11,5 giờ)` mỗi ngày; không ảnh hưởng dòng nào khác |
 | 8 | `b2af57d` | Ca tài xế (`%TX%`) luôn bị ép `Vào Sớm = 1, Về Trễ = 1` khi đồng bộ và được cộng sàn 10 giờ kể cả khi chỉ chấm 2 lần | Bỏ ép cờ `1/1` cho `_TX_` trong `ingestReviewedToMssql.py` (dùng đúng giá trị HR nhập trên Sheet); sàn `600p` chỉ áp dụng khi **`>= 4` lần chấm gốc** (giữ nguyên `PMK00018` & `PMK00062`) | Ngày 2 lần chấm: `600p → 327p`; `PMK00018` (`11.400p`) & `PMK00062` (`10.200p`) giữ nguyên |
 | 9 | `9cf6850` | Khi `expectedPunches = 2` và có `> 2` lần chấm, ca chính nuốt luôn giờ vào của `Ca Phát Sinh` nếu cách giờ kết thúc ca chính `<= 120p` | Khi `Cho Phép Về Trễ = 0` (hoặc lần chấm cuối `>= ShiftEndDT + 120p`), luôn chọn lần chấm **gần giờ kết thúc ca nhất** để giữ lại cặp chấm dư cho `Ca Phát Sinh` | `PMK00005` ngày `19/12`: `540p → 720p` (`CN1_KH_CA1 540p + PHAT_SINH_AUTO_1400 180p`) |
+| 10 | `09a9aad` | Ca đơn 4 lần chấm (`expectedPunches = 4`) vẫn tính thông trưa `clock1 → clock4` do dòng cũ `0 AS p2_a` | Tách thành 2 khoảng thực tế `[clock1 → clock2]` và `[clock3 → clock4]` (trừ đúng giờ nghỉ thực tế) | `PMK00050` `07/12`: `536p → 476p`; `121` dòng giảm tổng `-8.311p (-138,52 giờ)` |
+| 11 | `4c05de8` | Double-tap (2 lần chấm sát nhau `<= 15p`) làm lệch vị trí `clock1..clock4` (tính nhầm giờ nghỉ trưa) | Gộp trùng không phá dữ liệu gốc (`15p = 900s`, chỉ kích hoạt khi còn đúng `4` cụm; ngoài: gần giờ ca, giữa: sớm OUT/muộn IN) + ghi log `BR-00.2` | `PMK00014` `16/12`: `82p → 725p`; `PMK00036` `14/12`: `2p → 598p` |
+| 12 | *(fix mới)* | Đảo thứ tự `clock2Adj < clock1Adj` do chặn giờ vào ca ngày (`08:00→09:00` vs `08:55`) kích hoạt nhầm `+24h` | Chỉ cộng `+86400s` khi `clock2 < clock1` (raw thực sự qua nửa đêm) trên ca đêm; thêm cảnh báo `> 16h (960p)` vào `BR-00.1` | `PMK00165` `19/12`: `1.495p (24,92h) → 59p` (sẵn sàng để HR xác nhận `raw=5`) |
 
 ---
 

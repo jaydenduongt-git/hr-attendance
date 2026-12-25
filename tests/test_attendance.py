@@ -622,9 +622,12 @@ class ShiftPunchRulesTests(unittest.TestCase):
         self.assertIn("INSERT INTO dbo.tbl_AttendanceRuleTrace", sql_text)
         for rule_id in ("BR-00.1", "BR-01.1", "BR-01.2", "BR-02.1", "BR-02.2", "BR-02.3", "BR-03.1"):
             self.assertIn(f"'{rule_id}'", sql_text)
-        # Gapped 2-punch pair pooling (0 < gap <= 120m, BlockTotal = 2 only)
+        # Gapped 2-punch pair pooling (0 < gap <= 120m, BlockTotal = 2 only) + Lunch-bridge override
         self.assertIn("IsGappedPair", sql_text)
         self.assertIn("p.IsGappedPair = 1 AND p.BlockTotal = 2", sql_text)
+        self.assertIn("IsLunchBridge", sql_text)
+        self.assertIn("p.IsGappedPair = 1 AND p.IsLunchBridge = 1 THEN p.NextShiftStartDT", sql_text)
+        self.assertIn("'BR-01.3'", sql_text)
         # Auto extra shift (BR-03) when extraShiftFlag = 1 on regular shift row
         self.assertIn("PHAT_SINH_AUTO_", sql_text)
         self.assertIn("extraShiftFlag", sql_text)

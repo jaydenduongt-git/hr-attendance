@@ -381,7 +381,9 @@ BEGIN
     CTE_TouchingMeta AS (
         /* Pool punches across same-day touching pairs (gap = 0, any >=2 punches)
            AND same-day gapped pairs (0 < gap <= 120m, strictly when BlockTotal = 2 outer punches only,
-           e.g. PMK00184 Dec 3: 03:00-11:00 + 12:00-15:00 with [02:59, 14:59]). */
+           e.g. PMK00184 Dec 3: 03:00-11:00 + 12:00-15:00 with [02:59, 14:59]).
+           When Shift1.allowCheckOutLate=1 AND Shift2.allowCheckInEarly=1 on a gapped pair with BlockTotal=2,
+           bridge the gap as continuous work (Shift1 ends at Shift2.start, no lunch subtraction). */
         SELECT w.*,
                CASE WHEN w.shiftAssigned <> 'AUTO_10H' AND w.shiftAssigned NOT LIKE 'PHAT_SINH%'
                          AND w.totalShiftsWorked = 2
@@ -396,6 +398,9 @@ BEGIN
                          AND LAG(w.attendanceDate) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) = w.attendanceDate
                     THEN 1 ELSE 0 END AS IsTouchSecond,
                CASE WHEN w.NextShiftStartDT > w.ShiftEndDT OR w.PrevShiftEndDT < w.ShiftStartDT THEN 1 ELSE 0 END AS IsGappedPair,
+               CASE WHEN (w.NextShiftStartDT > w.ShiftEndDT AND ISNULL(w.allowCheckOutLate, 0) = 1 AND ISNULL(w.NextAllowCheckInEarly, 0) = 1)
+                      OR (w.PrevShiftEndDT < w.ShiftStartDT AND ISNULL(w.PrevAllowCheckOutLate, 0) = 1 AND ISNULL(w.allowCheckInEarly, 0) = 1)
+                    THEN 1 ELSE 0 END AS IsLunchBridge,
                LAG(w.WindowStart) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) AS PrevWinStart,
                LEAD(w.WindowEnd) OVER (PARTITION BY w.employeeNum, w.attendanceDate ORDER BY w.ShiftStartDT, w.ShiftEndDT, ISNULL(w.attendanceRowId, 0)) AS NextWinEnd
         FROM CTE_Windows w
@@ -403,8 +408,10 @@ BEGIN
     CTE_RawPunches AS (
         SELECT p.*, p4.clock1_raw, p4.clock2_raw, p4.clock3_raw, p4.clock4_raw, p4.last_raw, p4.clock1_dt, p4.clock2_dt, p4.clock3_dt, ISNULL(p4.TotalPunches, 0) AS TotalPunches,
                bp.BlockFirstDT, bp.BlockLastDT, bp.BlockFirstTime, bp.BlockLastTime, ISNULL(bp.BlockTotal, 0) AS BlockTotal,
-               CASE WHEN p.IsTouchFirst = 1 THEN p.ShiftEndDT WHEN p.IsTouchSecond = 1 THEN p.ShiftStartDT END AS BlockBoundaryDT,
-               CASE WHEN p.IsTouchFirst = 1 THEN p.shiftEndTime WHEN p.IsTouchSecond = 1 THEN p.shiftStartTime END AS BlockBoundaryTime
+               CASE WHEN p.IsTouchFirst = 1 THEN CASE WHEN p.IsGappedPair = 1 AND p.IsLunchBridge = 1 THEN p.NextShiftStartDT ELSE p.ShiftEndDT END
+                    WHEN p.IsTouchSecond = 1 THEN p.ShiftStartDT END AS BlockBoundaryDT,
+               CASE WHEN p.IsTouchFirst = 1 THEN CASE WHEN p.IsGappedPair = 1 AND p.IsLunchBridge = 1 THEN CAST(p.NextShiftStartDT AS TIME) ELSE p.shiftEndTime END
+                    WHEN p.IsTouchSecond = 1 THEN p.shiftStartTime END AS BlockBoundaryTime
         FROM CTE_TouchingMeta p
         OUTER APPLY (
             SELECT TRY_CAST(MAX(CASE WHEN x.rn = 1 THEN x.GioCham END) AS TIME) AS clock1_raw,
@@ -760,6 +767,10 @@ BEGIN
                    OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS FirstMainInAdj,
                MAX(CASE WHEN d.shiftAssigned NOT LIKE 'PHAT_SINH%' AND d.shiftAssigned <> 'AUTO_10H' THEN COALESCE(d.clock4Adj, d.clock2Adj) END)
                    OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS LastMainOutAdj,
+               MAX(CASE WHEN d.shiftAssigned NOT LIKE 'PHAT_SINH%' AND d.shiftAssigned <> 'AUTO_10H' AND ISNULL(d.allowCheckOutLate, 0) = 1 AND d.clock2Adj > d.shiftEndTime THEN 1 ELSE 0 END)
+                   OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS HasLateFlagExtended,
+               MAX(CASE WHEN d.shiftAssigned NOT LIKE 'PHAT_SINH%' AND d.shiftAssigned <> 'AUTO_10H' AND ISNULL(d.allowCheckInEarly, 0) = 1 THEN 1 ELSE 0 END)
+                   OVER (PARTITION BY d.employeeNum, d.attendanceDate) AS HasEarlyFlagOnMain,
                ROW_NUMBER() OVER (
                    PARTITION BY d.employeeNum, d.attendanceDate
                    ORDER BY d.RowTotalWorkingTimeAdj DESC, d.clock1Adj ASC, d.attendanceRowId ASC
@@ -854,7 +865,9 @@ BEGIN
            EffRowNightRaw AS RowNightMinutesRaw, EffRowNightAdj AS RowNightMinutesAdj,
            CASE WHEN LongestShiftSeq = 1 THEN CAST(ROUND(CASE WHEN EffDailyTotalTimeAdj >= 480 THEN 1.00 ELSE EffDailyTotalTimeAdj / 480.0 END, 2) AS DECIMAL(10,2)) ELSE 0.00 END AS totalManDay,
            punchStatusFlag,
-           MainShiftCount, ExtraShiftMinsAdj, IsTouchingBreakDay, TouchBreakDeductMin, DailyTotalTimeAdj, EffDailyTotalTimeAdj, IsFixed10hEmp, MinMainEnd, MaxMainStart, FirstMainInAdj, LastMainOutAdj
+           MainShiftCount, ExtraShiftMinsAdj, IsTouchingBreakDay, TouchBreakDeductMin, DailyTotalTimeAdj, EffDailyTotalTimeAdj, IsFixed10hEmp, MinMainEnd, MaxMainStart, FirstMainInAdj, LastMainOutAdj,
+           CASE WHEN MainShiftCount = 2 AND MinMainEnd < MaxMainStart AND DATEDIFF(MINUTE, MinMainEnd, MaxMainStart) <= 120 AND HasLateFlagExtended = 1 AND HasEarlyFlagOnMain = 1 THEN 1 ELSE 0 END AS IsLunchBridgeDay,
+           CASE WHEN MainShiftCount = 2 AND MinMainEnd < MaxMainStart AND DATEDIFF(MINUTE, MinMainEnd, MaxMainStart) <= 120 AND HasLateFlagExtended = 1 AND HasEarlyFlagOnMain = 1 THEN DATEDIFF(MINUTE, MinMainEnd, MaxMainStart) ELSE 0 END AS LunchBridgeGapMin
     INTO #FinalPayrollRows
     FROM CTE_FinalBuckets;
 
@@ -911,7 +924,9 @@ BEGIN
                 CONVERT(VARCHAR(5), MIN(MinMainEnd), 108) AS mainEnd1,
                 CONVERT(VARCHAR(5), MAX(MaxMainStart), 108) AS mainStart2,
                 CONVERT(VARCHAR(5), MIN(FirstMainInAdj), 108) AS firstIn,
-                CONVERT(VARCHAR(5), MAX(LastMainOutAdj), 108) AS lastOut
+                CONVERT(VARCHAR(5), MAX(LastMainOutAdj), 108) AS lastOut,
+                MAX(IsLunchBridgeDay) AS isLunchBridge,
+                MAX(LunchBridgeGapMin) AS lunchBridgeGapMin
             FROM #FinalPayrollRows
             GROUP BY employeeNum, attendanceDate
         )
@@ -965,6 +980,16 @@ BEGIN
                      WHEN d.isTouchBreak = 1 THEN N'Chưa trừ giờ nghỉ tự nhiên (gap=0); áp dụng trừ 60 phút một lần.'
                      ELSE N'Không thuộc diện trừ nghỉ cố định 60 phút.' END,
                 d.beforeMin, 0, d.beforeMin, N'naturalGap=0 -> deduct=MAX(0, 60-gap)'
+            UNION ALL
+            SELECT
+                'BR-01.3',
+                CASE WHEN d.isLunchBridge = 1 THEN 'PASS' ELSE 'N/A' END,
+                CASE WHEN d.isLunchBridge = 1 THEN CONCAT(N'Làm xuyên trưa (2 ca có khoảng nghỉ ', d.lunchBridgeGapMin, N'p, S1 Về Trễ=1 & S2 Vào Sớm=1, chỉ 2 lần chấm) — nối ca không trừ 1 tiếng.')
+                     ELSE N'Không thuộc diện nối ca xuyên trưa.' END,
+                CASE WHEN d.isLunchBridge = 1 THEN d.beforeMin - d.lunchBridgeGapMin ELSE d.beforeMin END,
+                CASE WHEN d.isLunchBridge = 1 THEN d.lunchBridgeGapMin ELSE 0 END,
+                d.beforeMin,
+                N'S1.allowCheckOutLate=1 AND S2.allowCheckInEarly=1 AND BlockTotal=2 -> bridge gap'
             UNION ALL
             SELECT
                 'BR-02.1',

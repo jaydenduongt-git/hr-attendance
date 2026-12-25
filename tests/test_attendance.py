@@ -673,7 +673,9 @@ class ShiftPunchRulesTests(unittest.TestCase):
         # Option C unified non-destructive punch debounce (15m=900s clusters) + flag-aware outer selection + DATETIME clock1Adj clamp + symmetric rollover guards
         self.assertIn("DATEDIFF(SECOND, x.prev_dt, x.GioCham) > 900", sql_text)
         self.assertIn("COALESCE(MAX(CASE WHEN agg.c_min <= agg.shift_start_dt THEN agg.clusterId END) OVER (), 1) AS in_cid", sql_text)
-        self.assertIn("MIN(CASE WHEN b1.clusterId > b1.in_cid AND b1.c_max >= b1.shift_end_dt THEN b1.clusterId END) OVER ()", sql_text)
+        self.assertIn("MIN(CASE WHEN b1.clusterId > b1.in_cid", sql_text)
+        self.assertIn("(b1.allow_late = 1 OR DATEDIFF(MINUTE, b1.shift_end_dt, b1.c_max) <= 60)", sql_text)
+        self.assertIn("WHEN db4.hasUni = 1 AND spr.expectedPunches = 2 THEN db4.db4_dt", sql_text)
         self.assertIn("WHEN db4.hasUni = 1 AND spr.expectedPunches = 4 AND db4.midCnt = 2 THEN 4", sql_text)
         self.assertIn("ep.PrevPunchDT IS NOT NULL AND ep.PrevPunchDT <= c.WindowStart", sql_text)
         self.assertIn("AND f.c1_dt IS NOT NULL AND f.c1_dt < f.ShiftStartDT", sql_text)

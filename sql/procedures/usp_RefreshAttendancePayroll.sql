@@ -523,8 +523,7 @@ BEGIN
                     WHEN c.UseTouchBlock = 1 AND c.IsTouchSecond = 1 THEN c.BlockLastTime
                     WHEN db4.hasUni = 1 AND spr.expectedPunches = 4 AND db4.midCnt = 2 THEN TRY_CAST(db4.db2_dt AS TIME)
                     WHEN db4.hasUni = 1 AND spr.expectedPunches = 4 THEN TRY_CAST(db4.db4_dt AS TIME)
-                    WHEN db4.hasUni = 1 AND spr.expectedPunches = 2
-                        THEN CASE WHEN (ISNULL(c.allowCheckOutLate, 0) = 0 OR c.last_dt >= DATEADD(MINUTE, 120, c.ShiftEndDT)) AND db4.db4_dt IS NOT NULL THEN TRY_CAST(db4.db4_dt AS TIME) ELSE c.last_raw END
+                    WHEN db4.hasUni = 1 AND spr.expectedPunches = 2 THEN TRY_CAST(db4.db4_dt AS TIME)
                     WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2
                         THEN CASE WHEN (ISNULL(c.allowCheckOutLate, 0) = 0 OR c.last_dt >= DATEADD(MINUTE, 120, c.ShiftEndDT)) AND c.nearest_end_raw IS NOT NULL AND c.nearest_end_dt < c.last_dt THEN c.nearest_end_raw ELSE c.last_raw END
                     WHEN c.HasNext = 1 THEN c.clock2_raw WHEN c.HasPrev = 1 THEN c.clock3_raw ELSE c.clock2_raw END AS c2,
@@ -550,8 +549,7 @@ BEGIN
                     WHEN c.UseTouchBlock = 1 AND c.IsTouchSecond = 1 THEN c.BlockLastDT
                     WHEN db4.hasUni = 1 AND spr.expectedPunches = 4 AND db4.midCnt = 2 THEN db4.db2_dt
                     WHEN db4.hasUni = 1 AND spr.expectedPunches = 4 THEN db4.db4_dt
-                    WHEN db4.hasUni = 1 AND spr.expectedPunches = 2
-                        THEN CASE WHEN (ISNULL(c.allowCheckOutLate, 0) = 0 OR c.last_dt >= DATEADD(MINUTE, 120, c.ShiftEndDT)) AND db4.db4_dt IS NOT NULL THEN db4.db4_dt ELSE c.last_dt END
+                    WHEN db4.hasUni = 1 AND spr.expectedPunches = 2 THEN db4.db4_dt
                     WHEN c.shiftAssigned <> 'AUTO_10H' AND spr.expectedPunches = 2 AND c.HasNext = 0 AND c.HasPrev = 0 AND c.TotalPunches > 2
                         THEN CASE WHEN (ISNULL(c.allowCheckOutLate, 0) = 0 OR c.last_dt >= DATEADD(MINUTE, 120, c.ShiftEndDT)) AND c.nearest_end_dt IS NOT NULL AND c.nearest_end_dt < c.last_dt THEN c.nearest_end_dt ELSE c.last_dt END
                     WHEN c.HasNext = 1 THEN c.clock2_dt WHEN c.HasPrev = 1 THEN c.clock3_dt ELSE c.clock2_dt END AS c2_dt,
@@ -603,7 +601,13 @@ BEGIN
                 FROM (
                     SELECT b1.*,
                            COALESCE(
-                               MIN(CASE WHEN b1.clusterId > b1.in_cid AND b1.c_max >= b1.shift_end_dt THEN b1.clusterId END) OVER (),
+                               MIN(CASE WHEN b1.clusterId > b1.in_cid
+                                             AND b1.c_max >= b1.shift_end_dt
+                                             AND (b1.allow_late = 1 OR DATEDIFF(MINUTE, b1.shift_end_dt, b1.c_max) <= 60)
+                                        THEN b1.clusterId END) OVER (),
+                               MAX(CASE WHEN b1.clusterId > b1.in_cid
+                                             AND (b1.allow_late = 1 OR DATEDIFF(MINUTE, b1.shift_end_dt, b1.c_max) <= 60)
+                                        THEN b1.clusterId END) OVER (),
                                MAX(CASE WHEN b1.clusterId > b1.in_cid THEN b1.clusterId END) OVER ()
                            ) AS out_cid
                     FROM (
@@ -614,6 +618,7 @@ BEGIN
                                agg.c_near_end,
                                agg.shift_start_dt,
                                agg.shift_end_dt,
+                               agg.allow_late,
                                COUNT(*) OVER () AS clusterCnt,
                                SUM(CASE WHEN agg.c_min <= agg.shift_start_dt THEN 1 ELSE 0 END) OVER () AS preClusterCnt,
                                COALESCE(MAX(CASE WHEN agg.c_min <= agg.shift_start_dt THEN agg.clusterId END) OVER (), 1) AS in_cid
@@ -624,19 +629,21 @@ BEGIN
                                    MAX(CASE WHEN g.rn_start = 1 THEN g.GioCham END) AS c_near_start,
                                    MAX(CASE WHEN g.rn_end = 1 THEN g.GioCham END) AS c_near_end,
                                    MAX(g.shift_start_dt) AS shift_start_dt,
-                                   MAX(g.shift_end_dt) AS shift_end_dt
+                                   MAX(g.shift_end_dt) AS shift_end_dt,
+                                   MAX(g.allow_late) AS allow_late
                             FROM (
-                                SELECT s.GioCham, s.clusterId, s.shift_start_dt, s.shift_end_dt,
+                                SELECT s.GioCham, s.clusterId, s.shift_start_dt, s.shift_end_dt, s.allow_late,
                                        ROW_NUMBER() OVER (PARTITION BY s.clusterId ORDER BY ABS(DATEDIFF(SECOND, s.GioCham, s.shift_start_dt)) ASC, s.GioCham DESC) AS rn_start,
                                        ROW_NUMBER() OVER (PARTITION BY s.clusterId ORDER BY ABS(DATEDIFF(SECOND, s.GioCham, s.shift_end_dt)) ASC, s.GioCham ASC) AS rn_end
                                 FROM (
-                                    SELECT x.GioCham, x.shift_start_dt, x.shift_end_dt,
+                                    SELECT x.GioCham, x.shift_start_dt, x.shift_end_dt, x.allow_late,
                                            SUM(CASE WHEN x.prev_dt IS NULL OR DATEDIFF(SECOND, x.prev_dt, x.GioCham) > 900 THEN 1 ELSE 0 END)
                                                OVER (ORDER BY x.GioCham ASC ROWS UNBOUNDED PRECEDING) AS clusterId
                                     FROM (
                                         SELECT ep.GioCham,
                                                c.ShiftStartDT AS shift_start_dt,
                                                c.ShiftEndDT AS shift_end_dt,
+                                               CAST(ISNULL(c.allowCheckOutLate, 0) AS INT) AS allow_late,
                                                LAG(ep.GioCham) OVER (ORDER BY ep.GioCham ASC) AS prev_dt
                                         FROM #EmployeePunches ep
                                         WHERE ep.deviceCode = c.deviceEmployeeCode

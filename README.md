@@ -4,8 +4,8 @@ Attendance schedule extraction (Gemini OCR), daily Google Sheets review sync, an
 
 ## Structure
 
-- `sql/ddl/` — Idempotent SQL Server table definitions (`001_weekly_pic_extract.sql` .. `009_extra_shift_flag.sql`)
-- `sql/procedures/` — `usp_RefreshAttendancePayroll.sql` (Option C unified `900s` burst-debounced flag-aware punch selection, `BR-00..BR-03` rule trace, `DATETIME` clamps, `<= 60m` `late=0` OUT cap), `usp_GetAttendanceReport.sql`, and `usp_PayrollPeriodLifecycle.sql`
+- `sql/ddl/` — Idempotent SQL Server table definitions (`001_weekly_pic_extract.sql` .. `011_hr_adjustment_ledger.sql`: integrity risk views & append-only HR adjustment ledger)
+- `sql/procedures/` — `usp_RefreshAttendancePayroll.sql` (Option C unified `900s` burst-debounced flag-aware punch selection, `BR-00..BR-03` rule trace, `DATETIME` clamps, `<= 60m` `late=0` OUT cap), `usp_AttendanceAdjustments.sql` (maker-checker SoD, dual approval, `RETRO` for `LOCKED` periods), `usp_GetAttendanceReport.sql`, and `usp_PayrollPeriodLifecycle.sql`
 - `sql/reports/` — `final_attendance_payroll.sql`
 - `src/common.py` — Shared text normalization, `RunLog` (PostgreSQL `masterRun`), and SQL Server engine helpers
 - `src/extractScheduleFromPic.py` — Weekly schedule image OCR -> `dbo.tbl_weeklyAttendancePicExtract`
@@ -18,6 +18,7 @@ Attendance schedule extraction (Gemini OCR), daily Google Sheets review sync, an
 - `tests/` — Unit tests (`make check`)
 - `docs/PLAYBOOK_AND_SOP.md` — Complete training playbook, business rules, month-close SOP, and troubleshooting runbook
 - `docs/BRD_VA_HUONG_DAN_REVIEW_HR.md` — Vietnamese BRD, changelog of all 14 fixes (`417b273..80c0af8`), and HR `Reviewed` tab guide
+- `docs/FRAUD_VIEW_AND_HR_ADJUSTMENT_GUIDE.md` — Complete guide & training manual for `vw_AttendanceIntegrityRisk`, `vw_AttendanceIntegrityRisk30d`, `vw_CheckInOutEffective`, and the append-only HR Adjustment Layer
 
 ## Setup & Verification
 

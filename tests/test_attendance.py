@@ -702,6 +702,66 @@ class ShiftPunchRulesTests(unittest.TestCase):
         self.assertIn("s.PrevAllowCheckOutLate = 1 AND ISNULL(s.allowCheckInEarly, 0) = 0", sql_text)
         self.assertIn("ISNULL(s.allowCheckOutLate, 0) = 1 AND s.NextAllowCheckInEarly = 0", sql_text)
 
+    def test_integrity_risk_views_and_hr_adjustment_ledger_contracts(self) -> None:
+        from pathlib import Path
+
+        base = Path(__file__).resolve().parents[1] / "sql"
+        risk_sql = (base / "ddl" / "010_integrity_risk_view.sql").read_text(encoding="utf-8")
+        adj_sql = (base / "ddl" / "011_hr_adjustment_ledger.sql").read_text(encoding="utf-8")
+        sp_sql = (base / "procedures" / "usp_AttendanceAdjustments.sql").read_text(encoding="utf-8")
+
+        # Phase 1: Integrity risk views & append-only disposition table
+        self.assertIn("CREATE OR ALTER VIEW dbo.vw_AttendanceIntegrityRisk", risk_sql)
+        self.assertIn("CREATE OR ALTER VIEW dbo.vw_AttendanceIntegrityRisk30d", risk_sql)
+        self.assertIn("TR_tbl_AttendanceRiskDisposition_AppendOnly", risk_sql)
+        self.assertIn("INSTEAD OF UPDATE, DELETE", risk_sql)
+        for sig in (
+            "TX_PUNCH_PADDING",
+            "DEBOUNCE_EDGE",
+            "DEVICE_VELOCITY",
+            "CO_PUNCH_PAIR",
+            "OUT_CAP_PRESSURE",
+            "LUNCH_BRIDGE",
+            "FIXED10H_THIN",
+            "EARLY_SPIKE",
+            "ZERO_PAY_TRAP",
+            "BR002_EXCESS_OR_MISSING",
+        ):
+            self.assertIn(sig, risk_sql)
+        self.assertNotIn("UPDATE dbo.CheckInOut", risk_sql)
+        self.assertNotIn("DELETE FROM dbo.CheckInOut", risk_sql)
+
+        # Phase 2: Immutable append-only HR adjustment ledger (zero MITA mutation)
+        self.assertIn("TR_tbl_AttendanceAdjustmentRequest_AppendOnly", adj_sql)
+        self.assertIn("TR_tbl_AttendanceAdjustmentEvent_AppendOnly", adj_sql)
+        self.assertIn("CREATE OR ALTER VIEW dbo.vw_CheckInOutEffective", adj_sql)
+        self.assertIn("'HR_VIRTUAL' AS punchSource", adj_sql)
+        self.assertIn("HASHBYTES('SHA2_256'", adj_sql)
+        self.assertIn("CREATE OR ALTER VIEW dbo.vw_AttendancePayrollPayable", adj_sql)
+        self.assertNotIn("UPDATE dbo.CheckInOut", adj_sql)
+        self.assertNotIn("DELETE FROM dbo.CheckInOut", adj_sql)
+        self.assertNotIn("INSERT INTO dbo.CheckInOut", adj_sql)
+
+        # Controlled procedures: maker-checker SoD + dual approval + period locks + idempotency
+        for proc in (
+            "usp_SubmitAttendanceAdjustment",
+            "usp_ApproveAttendanceAdjustment",
+            "usp_RejectAttendanceAdjustment",
+            "usp_ApplyAttendanceAdjustment",
+            "usp_ReverseAttendanceAdjustment",
+        ):
+            self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{proc}", sp_sql)
+        self.assertIn("SoD violation: Approver cannot be the same as RequestedBy.", sp_sql)
+        self.assertIn("SoD violation: Approver cannot be the beneficiary employee.", sp_sql)
+        self.assertIn("WHEN @ActionCode = 'SUPPRESS' THEN 1", sp_sql)
+        self.assertIn("WHEN @EffectivePostingMonth <> @TargetPeriodMonth THEN 1", sp_sql)
+        self.assertIn("WHEN ABS(ISNULL(@DeltaTotalMinutes, 0)) > 120 THEN 1", sp_sql)
+        self.assertIn("WHEN @ReasonCode = 'FRAUD_CLAWBACK' THEN 1", sp_sql)
+        self.assertIn("LOCKED period requires a different OPEN PostingPeriodMonth", sp_sql)
+        self.assertNotIn("UPDATE dbo.CheckInOut", sp_sql)
+        self.assertNotIn("DELETE FROM dbo.CheckInOut", sp_sql)
+        self.assertNotIn("INSERT INTO dbo.CheckInOut", sp_sql)
+
     def test_parse_extra_rows_approves_multiple_and_isolates_errors(self) -> None:
         from src.ingestReviewedToMssql import parse_extra_rows, parse_rows
 

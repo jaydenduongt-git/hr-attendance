@@ -21,11 +21,32 @@
     }
   }
 
+  function submitForm(form) {
+    if (!form) return;
+    if (typeof form.requestSubmit === "function") {
+      form.requestSubmit();
+    } else {
+      form.submit();
+    }
+  }
+
   function initDropdowns() {
     document.querySelectorAll("details.multi-dd").forEach(function (dd) {
       updateSummary(dd);
       dd.addEventListener("change", function () {
         updateSummary(dd);
+        const form = dd.closest('form[data-auto-submit="true"]');
+        if (form) {
+          dd.dataset.dirty = "1";
+        }
+      });
+      // For full-page auto-submit forms, defer reload until the dropdown closes
+      // so users can select multiple options in one tap session.
+      dd.addEventListener("toggle", function () {
+        if (!dd.open && dd.dataset.dirty === "1") {
+          delete dd.dataset.dirty;
+          submitForm(dd.closest('form[data-auto-submit="true"]'));
+        }
       });
     });
   }
@@ -47,14 +68,13 @@
     }
   });
 
-  // Auto-refresh non-HTMX filter forms right away on selection change.
+  // Auto-refresh non-HTMX controls outside multi-select dropdowns immediately.
   document.querySelectorAll('form[data-auto-submit="true"]').forEach(function (form) {
-    form.addEventListener("change", function () {
-      if (typeof form.requestSubmit === "function") {
-        form.requestSubmit();
-      } else {
-        form.submit();
+    form.addEventListener("change", function (ev) {
+      if (ev.target && ev.target.closest("details.multi-dd")) {
+        return;
       }
+      submitForm(form);
     });
   });
 

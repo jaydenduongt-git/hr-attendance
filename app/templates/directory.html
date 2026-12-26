@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/filters.html" import multi_select, active_filters_strip %}
+{% from "partials/filters.html" import multi_select, active_filters_strip, hidden_submit %}
 {% block content %}
 <div class="page-header">
   <h1>Danh bạ nhân sự</h1>
@@ -13,8 +13,7 @@
     <input type="checkbox" name="include_demo" value="true" {{ 'checked' if include_demo else '' }}>
     Hiện dữ liệu mẫu
   </label>
-  <button class="btn" type="submit">Áp dụng</button>
-  <a class="btn" href="/directory">Xóa lọc</a>
+  {{ hidden_submit() }}
 </form>
 
 {{ active_filters_strip(active_filters, clear_url) }}

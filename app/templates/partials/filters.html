@@ -47,7 +47,12 @@
       {% if af.remove_url %}<a href="{{ af.remove_url }}" title="Bỏ lọc">×</a>{% endif %}
     </span>
   {% endfor %}
-  <a class="btn" href="{{ clear_url }}">Xóa tất cả</a>
+  <a class="clear-link" href="{{ clear_url }}">Xóa tất cả</a>
 </div>
 {% endif %}
+{% endmacro %}
+
+{% macro hidden_submit() %}
+<button class="sr-only" type="submit">Áp dụng</button>
+<noscript><button class="btn" type="submit">Áp dụng</button></noscript>
 {% endmacro %}

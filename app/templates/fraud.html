@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/filters.html" import multi_select, date_period_filters %}
+{% from "partials/filters.html" import multi_select, date_period_filters, hidden_submit %}
 {% block content %}
 <div class="page-header">
   <h1>Cần kiểm tra (Bảo vệ gian lận)</h1>
@@ -36,8 +36,7 @@
   {{ multi_select('signal', 'Tín hiệu', all_signals, selected_signals) }}
   {{ date_period_filters(start_date, end_date, all_years, selected_years, all_months, selected_months) }}
   <input type="search" name="q" value="{{ q }}" placeholder="Tìm mã NV hoặc tên..." aria-label="Tìm nhân sự">
-  <button class="btn" type="submit">Áp dụng</button>
-  <a class="btn" href="/fraud">Xóa lọc</a>
+  {{ hidden_submit() }}
 </form>
 
 <div id="fraud-panel">

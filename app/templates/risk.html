@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/filters.html" import multi_select, date_period_filters %}
+{% from "partials/filters.html" import multi_select, date_period_filters, hidden_submit %}
 {% block content %}
 <div class="page-header">
   <h1>Cảnh báo bất thường</h1>
@@ -37,8 +37,7 @@
     <input type="checkbox" name="include_demo" value="true" {{ 'checked' if include_demo else '' }}>
     Hiện dữ liệu mẫu
   </label>
-  <button class="btn" type="submit">Áp dụng</button>
-  <a class="btn" href="/risk">Xóa lọc</a>
+  {{ hidden_submit() }}
 </form>
 
 <div id="risk-panel">

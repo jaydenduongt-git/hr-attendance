@@ -11,6 +11,8 @@ msSQL.env
 logs/
 *.log
 *.lock
+*.db
+.state.db*
 *.csv
 *.xlsx
 raw_ai_output/

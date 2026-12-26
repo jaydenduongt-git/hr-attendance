@@ -208,7 +208,7 @@ def sync_punches(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="1-way MITACOSQL -> PostgreSQL 18 punch reader")
-    parser.add_argument("--pg-url", default=os.environ.get("DATABASE_URL", "postgresql+psycopg2:///pmk_hr_local"))
+    parser.add_argument("--pg-url", default=os.environ.get("DATABASE_URL", "postgresql+psycopg2://127.0.0.1:5436/pmk_hr_local"))
     parser.add_argument("--state-db", default=str(Path(__file__).resolve().parent / ".state.db"))
     parser.add_argument("--start", help="Optional backfill start date YYYY-MM-DD (inclusive)")
     parser.add_argument("--end", help="Optional backfill end date YYYY-MM-DD (inclusive)")

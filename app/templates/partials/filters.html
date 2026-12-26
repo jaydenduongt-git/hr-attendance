@@ -52,6 +52,24 @@
 {% endif %}
 {% endmacro %}
 
+{% macro search_box(q, enable_autocomplete=True) %}
+<div class="ac-wrap">
+  <input type="search"
+         name="q"
+         value="{{ q }}"
+         autocomplete="off"
+         placeholder="Tìm mã NV hoặc tên..."
+         aria-label="Tìm nhân sự"
+         {% if enable_autocomplete %}
+         hx-get="/partials/employee-options"
+         hx-target="next .ac-slot"
+         hx-trigger="focus once, input changed delay:180ms"
+         hx-include="closest form"
+         {% endif %}>
+  <div class="ac-slot"></div>
+</div>
+{% endmacro %}
+
 {% macro hidden_submit() %}
 <button class="sr-only" type="submit">Áp dụng</button>
 <noscript><button class="btn" type="submit">Áp dụng</button></noscript>

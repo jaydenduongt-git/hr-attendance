@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/filters.html" import multi_select, active_filters_strip, hidden_submit %}
+{% from "partials/filters.html" import multi_select, active_filters_strip, search_box, hidden_submit %}
 {% block content %}
 <div class="page-header">
   <h1>Danh bạ nhân sự</h1>
@@ -8,7 +8,7 @@
 
 <form class="filter-bar" method="get" action="/directory" data-auto-submit="true">
   {{ multi_select('branch', 'Chi nhánh', all_branches, selected_branches) }}
-  <input type="search" name="q" value="{{ q }}" placeholder="Tìm mã NV hoặc tên..." aria-label="Tìm nhân sự">
+  {{ search_box(q, user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) }}
   <label class="toggle-label">
     <input type="checkbox" name="include_demo" value="true" {{ 'checked' if include_demo else '' }}>
     Hiện dữ liệu mẫu

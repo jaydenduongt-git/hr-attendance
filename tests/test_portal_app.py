@@ -179,7 +179,7 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
         client = self._build_client(settings)
         # Client attempts to spoof FOUNDER via headers — must be ignored!
         spoof = {"X-User-Email": "admin@pmk.vn", "X-Dev-Role": "FOUNDER"}
-        for path in ("/", "/summary", "/risk", "/partials/risk", "/fraud", "/partials/fraud", "/adjustments", "/directory"):
+        for path in ("/", "/summary", "/risk", "/partials/risk", "/fraud", "/partials/fraud", "/adjustments", "/directory", "/partials/employee-options"):
             resp = client.get(path, headers=spoof)
             self.assertEqual(resp.status_code, 403, f"Expected 403 for EMPLOYEE on {path}")
 

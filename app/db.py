@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import math
+import unicodedata
 from collections.abc import Sequence
 from functools import lru_cache
 from typing import Any
@@ -686,3 +687,50 @@ def fetch_fraud_30d(engine: Engine, limit: int = 30) -> list[dict[str, Any]]:
     _, safe_limit = _normalize_pagination(1, limit)
     with engine.connect() as conn:
         return [dict(r) for r in conn.execute(sql, {"limit": safe_limit}).mappings().all()]
+
+
+def fold_vi(text_val: str) -> str:
+    """Accent-insensitive Vietnamese fold (handles đ/Đ and NFC/NFD)."""
+    normalized = unicodedata.normalize("NFD", text_val or "")
+    stripped = "".join(ch for ch in normalized if unicodedata.category(ch) != "Mn")
+    return stripped.replace("đ", "d").replace("Đ", "D").lower().strip()
+
+
+def fetch_employee_autocomplete(
+    engine: Engine,
+    query: str = "",
+    include_demo: bool = False,
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    """Fast accent-insensitive employee suggestions from hr.\"vwEmployeeDirectory\"."""
+    _, safe_limit = _normalize_pagination(1, min(limit, 20))
+    needle = fold_vi(query[:50])
+    sql = text(
+        """
+        SELECT
+            "employeeCode",
+            "displayName",
+            COALESCE("branchCode", '—') AS "branchCode",
+            "isActive"
+        FROM hr."vwEmployeeDirectory"
+        WHERE (:include_demo = TRUE OR "employeeCode" NOT LIKE 'DEMO%')
+        ORDER BY "isActive" DESC, "employeeCode" ASC
+        LIMIT 200
+        """
+    )
+    with engine.connect() as conn:
+        all_rows = [dict(r) for r in conn.execute(sql, {"include_demo": bool(include_demo)}).mappings().all()]
+
+    if not needle:
+        return all_rows[:safe_limit]
+
+    matches: list[dict[str, Any]] = []
+    for row in all_rows:
+        hay_code = fold_vi(str(row["employeeCode"]))
+        hay_name = fold_vi(str(row["displayName"]))
+        hay_branch = fold_vi(str(row["branchCode"]))
+        if needle in hay_code or needle in hay_name or needle in hay_branch:
+            matches.append(row)
+            if len(matches) >= safe_limit:
+                break
+    return matches

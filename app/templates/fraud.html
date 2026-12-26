@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/filters.html" import multi_select, date_period_filters, hidden_submit %}
+{% from "partials/filters.html" import multi_select, date_period_filters, search_box, hidden_submit %}
 {% block content %}
 <div class="page-header">
   <h1>Cần kiểm tra (Bảo vệ gian lận)</h1>
@@ -35,7 +35,7 @@
   {{ multi_select('rclass', 'Phân loại', all_classes, selected_classes) }}
   {{ multi_select('signal', 'Tín hiệu', all_signals, selected_signals) }}
   {{ date_period_filters(start_date, end_date, all_years, selected_years, all_months, selected_months) }}
-  <input type="search" name="q" value="{{ q }}" placeholder="Tìm mã NV hoặc tên..." aria-label="Tìm nhân sự">
+  {{ search_box(q, user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) }}
   {{ hidden_submit() }}
 </form>
 

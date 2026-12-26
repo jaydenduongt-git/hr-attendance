@@ -26,6 +26,7 @@ from app.db import (
     fetch_cockpit,
     fetch_daily_attendance_page,
     fetch_directory_page,
+    fetch_employee_autocomplete,
     fetch_employee_summary_page,
     fetch_fraud_30d,
     fetch_fraud_signals_page,
@@ -680,6 +681,22 @@ def create_app() -> FastAPI:
                 "prev_hx_url": _query_url("/partials/fraud", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
                 "next_hx_url": _query_url("/partials/fraud", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
             },
+        )
+
+    @application.get("/partials/employee-options", response_class=HTMLResponse)
+    def employee_options(
+        request: Request,
+        q: str = Query(default="", max_length=50),
+        include_demo: bool = Query(default=False),
+        # Strictly restricted to prevent staff enumeration by EMPLOYEE role.
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        items = fetch_employee_autocomplete(engine, query=q, include_demo=include_demo, limit=12)
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/employee_options.html",
+            context={"request": request, "user": user, "items": items},
         )
 
     @application.get("/rules", response_class=HTMLResponse)

@@ -51,8 +51,38 @@
     });
   }
 
-  // Close open dropdowns when clicking outside or pressing Escape.
+  // Handle tap/click on autocomplete suggestion (<button data-ac-value="...">).
   document.addEventListener("click", function (ev) {
+    const item = ev.target.closest ? ev.target.closest(".ac-item") : null;
+    if (item) {
+      const wrap = item.closest(".ac-wrap");
+      const input = wrap ? wrap.querySelector('input[type="search"]') : null;
+      const slot = wrap ? wrap.querySelector(".ac-slot") : null;
+      if (input) {
+        input.value = item.dataset.acValue || "";
+        if (slot) slot.innerHTML = "";
+        const form = input.closest("form");
+        if (form) {
+          if (form.dataset.autoSubmit === "true") {
+            submitForm(form);
+          } else {
+            // Trigger HTMX change/refresh immediately.
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }
+      }
+      return;
+    }
+
+    // Close open autocomplete popups when clicking outside.
+    document.querySelectorAll(".ac-wrap").forEach(function (wrap) {
+      if (!wrap.contains(ev.target)) {
+        const slot = wrap.querySelector(".ac-slot");
+        if (slot) slot.innerHTML = "";
+      }
+    });
+
+    // Close open dropdowns when clicking outside.
     document.querySelectorAll("details.multi-dd[open]").forEach(function (dd) {
       if (!dd.contains(ev.target)) {
         dd.removeAttribute("open");
@@ -62,6 +92,9 @@
 
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape") {
+      document.querySelectorAll(".ac-slot").forEach(function (slot) {
+        slot.innerHTML = "";
+      });
       document.querySelectorAll("details.multi-dd[open]").forEach(function (dd) {
         dd.removeAttribute("open");
       });

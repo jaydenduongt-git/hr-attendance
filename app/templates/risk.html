@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/filters.html" import multi_select, date_period_filters, hidden_submit %}
+{% from "partials/filters.html" import multi_select, date_period_filters, search_box, hidden_submit %}
 {% block content %}
 <div class="page-header">
   <h1>Cảnh báo bất thường</h1>
@@ -32,7 +32,7 @@
   {{ multi_select('branch', 'Chi nhánh', all_branches, selected_branches) }}
   {{ multi_select('flag', 'Cờ cảnh báo', flag_opts, selected_flags) }}
   {{ date_period_filters(start_date, end_date, all_years, selected_years, all_months, selected_months) }}
-  <input type="search" name="q" value="{{ q }}" placeholder="Tìm mã NV hoặc tên..." aria-label="Tìm nhân sự">
+  {{ search_box(q, user.role_code in ('FOUNDER', 'HR', 'OPS_PAYROLL')) }}
   <label class="toggle-label">
     <input type="checkbox" name="include_demo" value="true" {{ 'checked' if include_demo else '' }}>
     Hiện dữ liệu mẫu

@@ -54,13 +54,13 @@
 - **Automated backups, restore drill, and `50/80/90/100%` billing alerts.**
 
 ### Phase 1 — Read-Only Portal & Daily Workhour Reporting *(Weeks 3–4)*
-- **Portal Shell:** Google SSO, default-deny RBAC (`tbl_PortalUser`), `VI / EN` toggle (Vietnamese default), mobile-first `375px` PWA.
+- **Portal Shell:** Google SSO, default-deny RBAC (`hr."corePortalUser"`), `VI / EN` toggle (Vietnamese default), mobile-first `375px` PWA.
 - **Daily Workhour Reporting:**
   - Live `PRELIM` vs `FINAL` vs `Payable` views per employee, branch (`CN1–CN4`), and shift.
   - Day / Night (`22:00–06:00`) / OT (`> 480m`) breakdowns with **`Rule Trace` drill-down** (“why was I marked late / deducted 60m?”).
   - **Missing punch & exception board** (`BR-00.1`, `BR-00.2`, `BR-03.1`, approval lag `> 2` days).
   - **Controlled Excel exports** (`Summary`, `Detail`, `Tổng Công`, `Rule Trace`, `Discrepancy Report`).
-- **Fraud / Integrity Risk Dashboard:** `vw_AttendanceIntegrityRisk` + `vw_AttendanceIntegrityRisk30d` (`P1_ESCALATE`, `P2_PATTERN`, `P3_ISOLATED`).
+- **Fraud / Integrity Risk Dashboard:** `hr."vwAttendanceIntegrityRisk"` + `hr."vwAttendanceIntegrityRisk30d"` (`P1_ESCALATE`, `P2_PATTERN`, `P3_ISOLATED`).
 - **Founder Mobile Cockpit:** period status, attendance %, OT exposure, 30-day risk summary, and automated daily digest email/Google Chat alert.
 - **Daily DQ Scorecard UI:** live port of `make dq-check` (`LOCKED` checksums, `MITA == Effective`, `Final == Payable`, invariants).
 

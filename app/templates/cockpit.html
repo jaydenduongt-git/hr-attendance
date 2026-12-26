@@ -38,6 +38,53 @@
   Lưu ý minh bạch: <strong>{{ cockpit.rawMitaPunchCount or 0 }}</strong> lượt quẹt thô từ MITACOSQL <strong>không</strong> phải là bảng công đã tính. Hiện có <strong>{{ cockpit.calculatedPayrollRows or 0 }}</strong> dòng trong <code>hr."vwDailyAttendance"</code> (mặc định các trang danh sách ẩn dữ liệu mẫu).
 </div>
 
+{% if branches %}
+<h2>Tổng quan theo chi nhánh (không tính dữ liệu mẫu)</h2>
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Chi nhánh</th>
+        <th class="num">NV</th>
+        <th class="num">Ca</th>
+        <th class="num">Tổng công</th>
+        <th class="num">Giờ làm</th>
+        <th class="num">Giờ ngày</th>
+        <th class="num">Giờ đêm</th>
+        <th class="num">Giờ OT</th>
+        <th class="num">Ngoại lệ</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for b in branches %}
+      <tr>
+        <td><a href="/summary?branch={{ b.branchCode | urlencode }}">{{ b.branchCode }}</a> · {{ b.branchName }}</td>
+        <td class="num">{{ b.employeeCount }}</td>
+        <td class="num">{{ b.shiftCount }}</td>
+        <td class="num"><strong>{{ b.totalManDay }}</strong></td>
+        <td class="num">{{ b.workedHours }}</td>
+        <td class="num">{{ b.dayHours }}</td>
+        <td class="num">{{ b.nightHours }}</td>
+        <td class="num">{{ b.otHours }}</td>
+        <td class="num">{{ b.exceptionCount }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% if user.role_code in ('FOUNDER', 'HR') and fraud_tiers %}
+<h2>Bảo vệ gian lận — Tín hiệu cần kiểm tra</h2>
+<div class="chip-row">
+  {% for ft in fraud_tiers %}
+    <a class="chip" href="/fraud?tier={{ ft.riskTier | urlencode }}&rclass={{ ft.riskClass | urlencode }}">
+      {{ ft.riskTier }} · {{ ft.riskClass }} ({{ ft.rowCount }})
+    </a>
+  {% endfor %}
+</div>
+{% endif %}
+
 {% if risk_flags %}
 <h2>Phân loại cảnh báo (không tính dữ liệu mẫu)</h2>
 <div class="chip-row">

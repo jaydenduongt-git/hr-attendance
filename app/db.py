@@ -370,3 +370,222 @@ def fetch_directory_page(
         ]
 
     return _build_page_result(rows, total, clamped_page, safe_size)
+
+
+def fetch_branch_summary(engine: Engine) -> list[dict[str, Any]]:
+    sql = text(
+        """
+        SELECT
+            "branchCode",
+            "branchName",
+            "employeeCount",
+            "shiftCount",
+            "totalManDay",
+            "workedHours",
+            "dayHours",
+            "nightHours",
+            "otHours",
+            "exceptionCount",
+            "latestCalculatedDate"
+        FROM hr."vwBranchSummary"
+        ORDER BY "branchCode" ASC
+        LIMIT 20
+        """
+    )
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def fetch_employee_summary_page(
+    engine: Engine,
+    branch_code: str = "",
+    search: str = "",
+    include_demo: bool = False,
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+) -> dict[str, Any]:
+    safe_page, safe_size = _normalize_pagination(page, page_size)
+    cleaned_branch = branch_code.strip().upper()[:20]
+    cleaned_search = search.strip()[:50]
+
+    where_clause = """
+        WHERE (:include_demo = TRUE OR "dataKind" <> 'DEMO')
+          AND (:branch = '' OR "branchCode" = :branch)
+          AND (:search = '' OR "employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)
+    """
+    params: dict[str, Any] = {
+        "include_demo": bool(include_demo),
+        "branch": cleaned_branch,
+        "search": cleaned_search,
+        "pattern": f"%{cleaned_search}%",
+    }
+
+    count_sql = text(f'SELECT COUNT(*)::INTEGER FROM hr."vwEmployeeSummary" {where_clause}')
+    with engine.connect() as conn:
+        total = int(conn.execute(count_sql, params).scalar_one() or 0)
+        total_pages = max(1, math.ceil(total / safe_size)) if total > 0 else 1
+        clamped_page = min(safe_page, total_pages)
+        offset = (clamped_page - 1) * safe_size
+
+        data_sql = text(
+            f"""
+            SELECT
+                "employeeCode",
+                "displayName",
+                "branchCode",
+                "deptName",
+                "shiftCount",
+                "workdayCount",
+                "totalWorkingMin",
+                "dayMin",
+                "nightMin",
+                "otMin",
+                "totalManDay",
+                "exceptionCount",
+                "dataKind",
+                "latestCalculatedDate"
+            FROM hr."vwEmployeeSummary"
+            {where_clause}
+            ORDER BY "totalManDay" DESC, "employeeCode" ASC
+            LIMIT :limit OFFSET :offset
+            """
+        )
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                data_sql,
+                {**params, "limit": safe_size, "offset": offset},
+            ).mappings().all()
+        ]
+
+    return _build_page_result(rows, total, clamped_page, safe_size)
+
+
+def fetch_fraud_tier_counts(engine: Engine) -> list[dict[str, Any]]:
+    sql = text(
+        """
+        SELECT
+            "riskTier",
+            "riskClass",
+            COUNT(*)::INTEGER AS "rowCount"
+        FROM hr."vwFraudSignals"
+        GROUP BY "riskTier", "riskClass"
+        ORDER BY
+            CASE "riskTier" WHEN 'HIGH' THEN 1 WHEN 'MED' THEN 2 WHEN 'LOW' THEN 3 ELSE 4 END,
+            "rowCount" DESC
+        """
+    )
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def fetch_fraud_signals_page(
+    engine: Engine,
+    branch_code: str = "",
+    risk_tier: str = "",
+    risk_class: str = "",
+    signal: str = "",
+    search: str = "",
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+) -> dict[str, Any]:
+    safe_page, safe_size = _normalize_pagination(page, page_size)
+    cleaned_branch = branch_code.strip().upper()[:20]
+    cleaned_tier = risk_tier.strip().upper()[:10]
+    cleaned_class = risk_class.strip().upper()[:20]
+    cleaned_signal = signal.strip().upper()[:40]
+    cleaned_search = search.strip()[:50]
+
+    where_clause = """
+        WHERE (:branch = '' OR "branchCode" = :branch)
+          AND (:tier = '' OR "riskTier" = :tier)
+          AND (:rclass = '' OR "riskClass" = :rclass)
+          AND (:signal = '' OR "signalCodes" ILIKE :signal_pattern)
+          AND (:search = '' OR "employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)
+    """
+    params: dict[str, Any] = {
+        "branch": cleaned_branch,
+        "tier": cleaned_tier,
+        "rclass": cleaned_class,
+        "signal": cleaned_signal,
+        "signal_pattern": f"%{cleaned_signal}%",
+        "search": cleaned_search,
+        "pattern": f"%{cleaned_search}%",
+    }
+
+    count_sql = text(f'SELECT COUNT(*)::INTEGER FROM hr."vwFraudSignals" {where_clause}')
+    with engine.connect() as conn:
+        total = int(conn.execute(count_sql, params).scalar_one() or 0)
+        total_pages = max(1, math.ceil(total / safe_size)) if total > 0 else 1
+        clamped_page = min(safe_page, total_pages)
+        offset = (clamped_page - 1) * safe_size
+
+        data_sql = text(
+            f"""
+            SELECT
+                "signalRowId",
+                "employeeCode",
+                "displayName",
+                "branchCode",
+                "deptName",
+                "attendanceDate",
+                "shiftCode",
+                "punchStatusFlag",
+                "rawPunchCount",
+                "rawSpanMin",
+                "distinctDeviceCount",
+                "paidMin",
+                "paidOtMin",
+                "estimatedBenefitMin",
+                "riskScore",
+                "riskTier",
+                "riskClass",
+                "signalCodes",
+                "firstRawDate",
+                "lastRawDate",
+                "partialCoverage"
+            FROM hr."vwFraudSignals"
+            {where_clause}
+            ORDER BY "riskScore" DESC, "attendanceDate" DESC, "signalRowId" DESC
+            LIMIT :limit OFFSET :offset
+            """
+        )
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                data_sql,
+                {**params, "limit": safe_size, "offset": offset},
+            ).mappings().all()
+        ]
+
+    return _build_page_result(rows, total, clamped_page, safe_size)
+
+
+def fetch_fraud_30d(engine: Engine, limit: int = 30) -> list[dict[str, Any]]:
+    sql = text(
+        """
+        SELECT
+            "employeeCode",
+            "displayName",
+            "branchCode",
+            "asOfDate",
+            "eligibleWorkdays30d",
+            "flaggedDays30d",
+            "flaggedDayPct30d",
+            "highRows30d",
+            "fraudReviewRows30d",
+            "errorRows30d",
+            "totalEstimatedBenefitMin30d",
+            "maxRiskScore30d",
+            "escalationTier30d"
+        FROM hr."vwFraud30d"
+        ORDER BY
+            CASE "escalationTier30d" WHEN 'P1_ESCALATE' THEN 1 WHEN 'P2_PATTERN' THEN 2 ELSE 3 END,
+            "maxRiskScore30d" DESC,
+            "flaggedDays30d" DESC
+        LIMIT :limit
+        """
+    )
+    _, safe_limit = _normalize_pagination(1, limit)
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql, {"limit": safe_limit}).mappings().all()]

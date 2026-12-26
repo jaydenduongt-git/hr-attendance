@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <h1>Tổng hợp theo nhân viên</h1>
+  <span class="subtitle">Nguồn: <code>hr."vwEmployeeSummary"</code> · Mặc định ẩn dữ liệu mẫu</span>
+</div>
+
+<form class="filter-bar" method="get" action="/summary">
+  <select name="branch" aria-label="Chi nhánh">
+    <option value="">Tất cả chi nhánh</option>
+    <option value="CN1" {{ 'selected' if branch == 'CN1' else '' }}>CN1</option>
+    <option value="CN2" {{ 'selected' if branch == 'CN2' else '' }}>CN2</option>
+    <option value="CN3" {{ 'selected' if branch == 'CN3' else '' }}>CN3</option>
+    <option value="CN4" {{ 'selected' if branch == 'CN4' else '' }}>CN4</option>
+  </select>
+  <input type="search" name="q" value="{{ q }}" placeholder="Tìm mã NV hoặc tên..." aria-label="Tìm nhân sự">
+  <label class="toggle-label">
+    <input type="checkbox" name="include_demo" value="true" {{ 'checked' if include_demo else '' }}>
+    Hiện dữ liệu mẫu
+  </label>
+  <button class="btn" type="submit">Lọc</button>
+  <a class="btn" href="/summary">Xóa lọc</a>
+</form>
+
+<div class="pager-bar">
+  <span>Hiển thị <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> / <strong>{{ pager.total }}</strong> nhân viên (Trang {{ pager.page }}/{{ pager.total_pages }})</span>
+  <div class="pager-actions">
+    {% if pager.has_prev %}
+      <a class="btn" href="{{ prev_url }}">‹ Trước</a>
+    {% else %}
+      <span class="btn btn-disabled">‹ Trước</span>
+    {% endif %}
+    {% if pager.has_next %}
+      <a class="btn" href="{{ next_url }}">Sau ›</a>
+    {% else %}
+      <span class="btn btn-disabled">Sau ›</span>
+    {% endif %}
+  </div>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Mã NV</th>
+        <th>Họ tên</th>
+        <th>CN</th>
+        <th class="num">Ngày</th>
+        <th class="num">Ca</th>
+        <th class="num">Tổng công</th>
+        <th class="num">Tổng (phút)</th>
+        <th class="num">Ngày (p)</th>
+        <th class="num">Đêm (p)</th>
+        <th class="num">OT (p)</th>
+        <th class="num">Ngoại lệ</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in pager.rows %}
+      <tr>
+        <td>
+          <a href="/workhours?q={{ r.employeeCode | urlencode }}">{{ r.employeeCode }}</a>
+          {% if r.dataKind == 'DEMO' %}
+            <span class="badge badge-demo">Dữ liệu mẫu</span>
+          {% endif %}
+        </td>
+        <td>{{ r.displayName }}</td>
+        <td>{{ r.branchCode }}</td>
+        <td class="num">{{ r.workdayCount }}</td>
+        <td class="num">{{ r.shiftCount }}</td>
+        <td class="num"><strong>{{ r.totalManDay }}</strong></td>
+        <td class="num">{{ r.totalWorkingMin }}</td>
+        <td class="num">{{ r.dayMin }}</td>
+        <td class="num">{{ r.nightMin }}</td>
+        <td class="num">{{ r.otMin }}</td>
+        <td class="num">{{ r.exceptionCount }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="11" class="empty-state">Không tìm thấy nhân viên phù hợp.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

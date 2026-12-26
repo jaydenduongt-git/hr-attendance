@@ -19,9 +19,14 @@ from app.config import get_settings
 from app.db import (
     DEFAULT_PAGE_SIZE,
     fetch_adjustments,
+    fetch_branch_summary,
     fetch_cockpit,
     fetch_daily_attendance_page,
     fetch_directory_page,
+    fetch_employee_summary_page,
+    fetch_fraud_30d,
+    fetch_fraud_signals_page,
+    fetch_fraud_tier_counts,
     fetch_heartbeats,
     fetch_periods,
     fetch_risk_flag_counts,
@@ -95,9 +100,11 @@ def create_app() -> FastAPI:
             "active_nav": "cockpit",
             "page_title": "Bảng điều khiển",
             "cockpit": fetch_cockpit(engine),
+            "branches": fetch_branch_summary(engine),
             "periods": fetch_periods(engine),
             "heartbeats": fetch_heartbeats(engine, limit=5),
             "risk_flags": fetch_risk_flag_counts(engine, include_demo=False),
+            "fraud_tiers": fetch_fraud_tier_counts(engine),
         }
         return TEMPLATES.TemplateResponse(request=request, name="cockpit.html", context=context)
 
@@ -342,6 +349,142 @@ def create_app() -> FastAPI:
                 "include_demo": include_demo,
                 "prev_url": _query_url("/directory", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/directory", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+            },
+        )
+
+    @application.get("/summary", response_class=HTMLResponse)
+    def employee_summary(
+        request: Request,
+        branch: str = Query(default="", max_length=20),
+        q: str = Query(default="", max_length=50),
+        include_demo: bool = Query(default=False),
+        page: int = Query(default=1, ge=1),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        pager = fetch_employee_summary_page(
+            engine,
+            branch_code=branch,
+            search=q,
+            include_demo=include_demo,
+            page=page,
+            page_size=DEFAULT_PAGE_SIZE,
+        )
+        filters = {"branch": branch, "q": q, "include_demo": include_demo or None}
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="summary.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "summary",
+                "page_title": "Tổng hợp theo NV",
+                "pager": pager,
+                "branch": branch,
+                "q": q,
+                "include_demo": include_demo,
+                "prev_url": _query_url("/summary", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/summary", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+            },
+        )
+
+    @application.get("/fraud", response_class=HTMLResponse)
+    def fraud_review(
+        request: Request,
+        branch: str = Query(default="", max_length=20),
+        tier: str = Query(default="", max_length=10),
+        rclass: str = Query(default="", max_length=20),
+        signal: str = Query(default="", max_length=40),
+        q: str = Query(default="", max_length=50),
+        page: int = Query(default=1, ge=1),
+        # Strictly restricted to FOUNDER & HR (OPS_PAYROLL / EMPLOYEE get 403)
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        pager = fetch_fraud_signals_page(
+            engine,
+            branch_code=branch,
+            risk_tier=tier,
+            risk_class=rclass,
+            signal=signal,
+            search=q,
+            page=page,
+            page_size=DEFAULT_PAGE_SIZE,
+        )
+        filters = {"branch": branch, "tier": tier, "rclass": rclass, "signal": signal, "q": q}
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="fraud.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "fraud",
+                "page_title": "Kiểm tra gian lận",
+                "pager": pager,
+                "tier_counts": fetch_fraud_tier_counts(engine),
+                "patterns_30d": fetch_fraud_30d(engine, limit=20),
+                "branch": branch,
+                "tier": tier,
+                "rclass": rclass,
+                "signal": signal,
+                "q": q,
+                "prev_url": _query_url("/fraud", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/fraud", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+                "prev_hx_url": _query_url("/partials/fraud", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+                "next_hx_url": _query_url("/partials/fraud", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+            },
+        )
+
+    @application.get("/partials/fraud", response_class=HTMLResponse)
+    def fraud_partial(
+        request: Request,
+        branch: str = Query(default="", max_length=20),
+        tier: str = Query(default="", max_length=10),
+        rclass: str = Query(default="", max_length=20),
+        signal: str = Query(default="", max_length=40),
+        q: str = Query(default="", max_length=50),
+        page: int = Query(default=1, ge=1),
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR")),
+        engine: Engine = Depends(get_engine),
+    ) -> HTMLResponse:
+        pager = fetch_fraud_signals_page(
+            engine,
+            branch_code=branch,
+            risk_tier=tier,
+            risk_class=rclass,
+            signal=signal,
+            search=q,
+            page=page,
+            page_size=DEFAULT_PAGE_SIZE,
+        )
+        filters = {"branch": branch, "tier": tier, "rclass": rclass, "signal": signal, "q": q}
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="partials/fraud_panel.html",
+            context={
+                "request": request,
+                "user": user,
+                "pager": pager,
+                "prev_url": _query_url("/fraud", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/fraud", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+                "prev_hx_url": _query_url("/partials/fraud", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+                "next_hx_url": _query_url("/partials/fraud", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+            },
+        )
+
+    @application.get("/rules", response_class=HTMLResponse)
+    def business_rules(
+        request: Request,
+        user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE")),
+    ) -> HTMLResponse:
+        return TEMPLATES.TemplateResponse(
+            request=request,
+            name="rules.html",
+            context={
+                "request": request,
+                "user": user,
+                "active_nav": "rules",
+                "page_title": "Quy tắc nghiệp vụ",
             },
         )
 

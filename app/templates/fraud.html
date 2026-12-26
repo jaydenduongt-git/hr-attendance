@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <h1>Cần kiểm tra (Bảo vệ gian lận)</h1>
+  <span class="subtitle">Chỉ dành cho <strong>FOUNDER / HR</strong> · Nguồn: <code>hr."vwFraudSignals"</code></span>
+</div>
+
+<div class="banner banner-warn">
+  <strong>Lưu ý quan trọng:</strong> Điểm số chỉ là tín hiệu <strong>Cần kiểm tra</strong> (không phải kết luận vi phạm).
+  Cờ <code>CO_PUNCH_PAIR</code> (±10 giây cùng máy) có thể xuất hiện vào giờ đổi ca đông người — luôn đối chiếu camera trước khi xử lý.
+  <br><strong>Phạm vi dữ liệu hiện có (một phần):</strong> chưa có <code>LUNCH_BRIDGE</code>, <code>ZERO_PAY_TRAP</code>, <code>OUT_CAP_PRESSURE</code>, <code>EARLY_SPIKE</code>, <code>MANUAL_OVERRIDE</code> và sổ xử lý (chờ Tuần 4 / Giai đoạn 2).
+</div>
+
+{% if tier_counts %}
+<div class="chip-row" aria-label="Lọc nhanh theo mức độ">
+  <a class="chip {{ 'active' if not tier and not rclass else '' }}" href="/fraud">Tất cả</a>
+  {% for tc in tier_counts %}
+    <a class="chip {{ 'active' if tier == tc.riskTier and rclass == tc.riskClass else '' }}"
+       href="/fraud?tier={{ tc.riskTier | urlencode }}&rclass={{ tc.riskClass | urlencode }}">
+      {{ tc.riskTier }} · {{ tc.riskClass }} ({{ tc.rowCount }})
+    </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+<form class="filter-bar"
+      method="get"
+      action="/fraud"
+      hx-get="/partials/fraud"
+      hx-target="#fraud-panel"
+      hx-trigger="change, keyup delay:250ms from:input[type='search']">
+  <select name="branch" aria-label="Chi nhánh">
+    <option value="">Tất cả chi nhánh</option>
+    <option value="CN1" {{ 'selected' if branch == 'CN1' else '' }}>CN1</option>
+    <option value="CN2" {{ 'selected' if branch == 'CN2' else '' }}>CN2</option>
+    <option value="CN3" {{ 'selected' if branch == 'CN3' else '' }}>CN3</option>
+    <option value="CN4" {{ 'selected' if branch == 'CN4' else '' }}>CN4</option>
+  </select>
+  <select name="tier" aria-label="Mức độ">
+    <option value="">Tất cả mức</option>
+    <option value="HIGH" {{ 'selected' if tier == 'HIGH' else '' }}>HIGH</option>
+    <option value="MED" {{ 'selected' if tier == 'MED' else '' }}>MED</option>
+    <option value="LOW" {{ 'selected' if tier == 'LOW' else '' }}>LOW</option>
+  </select>
+  <select name="rclass" aria-label="Phân loại">
+    <option value="">Tất cả loại</option>
+    <option value="FRAUD_REVIEW" {{ 'selected' if rclass == 'FRAUD_REVIEW' else '' }}>FRAUD_REVIEW</option>
+    <option value="POLICY_REVIEW" {{ 'selected' if rclass == 'POLICY_REVIEW' else '' }}>POLICY_REVIEW</option>
+    <option value="ERROR" {{ 'selected' if rclass == 'ERROR' else '' }}>ERROR</option>
+  </select>
+  <select name="signal" aria-label="Tín hiệu">
+    <option value="">Tất cả tín hiệu</option>
+    <option value="DEVICE_VELOCITY" {{ 'selected' if signal == 'DEVICE_VELOCITY' else '' }}>DEVICE_VELOCITY (+35)</option>
+    <option value="TX_PUNCH_PADDING" {{ 'selected' if signal == 'TX_PUNCH_PADDING' else '' }}>TX_PUNCH_PADDING (+30)</option>
+    <option value="FIXED10H_THIN" {{ 'selected' if signal == 'FIXED10H_THIN' else '' }}>FIXED10H_THIN (+30)</option>
+    <option value="CO_PUNCH_PAIR" {{ 'selected' if signal == 'CO_PUNCH_PAIR' else '' }}>CO_PUNCH_PAIR (+20)</option>
+    <option value="BR002_EXCESS_OR_MISSING" {{ 'selected' if signal == 'BR002_EXCESS_OR_MISSING' else '' }}>BR002_EXCESS_OR_MISSING (+20)</option>
+    <option value="DEBOUNCE_EDGE" {{ 'selected' if signal == 'DEBOUNCE_EDGE' else '' }}>DEBOUNCE_EDGE (+15)</option>
+  </select>
+  <input type="search" name="q" value="{{ q }}" placeholder="Tìm mã NV hoặc tên..." aria-label="Tìm nhân sự">
+  <a class="btn" href="/fraud">Xóa lọc</a>
+</form>
+
+<div id="fraud-panel">
+  {% include "partials/fraud_panel.html" %}
+</div>
+
+{% if patterns_30d %}
+<h2>Theo dõi mẫu lặp lại 30 ngày (Top 20)</h2>
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Nhóm</th>
+        <th>Mã NV</th>
+        <th>Họ tên</th>
+        <th>CN</th>
+        <th class="num">Ngày có cờ</th>
+        <th class="num">Tỷ lệ %</th>
+        <th class="num">Điểm max</th>
+        <th class="num">Chênh (p)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in patterns_30d %}
+      <tr>
+        <td><span class="badge {{ 'badge-demo' if p.escalationTier30d == 'P1_ESCALATE' else 'badge-info' }}">{{ p.escalationTier30d }}</span></td>
+        <td><a href="/fraud?q={{ p.employeeCode | urlencode }}">{{ p.employeeCode }}</a></td>
+        <td>{{ p.displayName }}</td>
+        <td>{{ p.branchCode }}</td>
+        <td class="num">{{ p.flaggedDays30d }} / {{ p.eligibleWorkdays30d }}</td>
+        <td class="num">{{ p.flaggedDayPct30d }}%</td>
+        <td class="num">{{ p.maxRiskScore30d }}</td>
+        <td class="num">{{ p.totalEstimatedBenefitMin30d }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

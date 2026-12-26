@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <h1>Quy tắc nghiệp vụ</h1>
+  <span class="subtitle">Tóm tắt quy tắc tính công & bảo vệ gian lận PMK Foods</span>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Mã</th>
+        <th>Nhóm</th>
+        <th>Nội dung quy tắc</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>BR-00.1</strong></td><td>Dữ liệu</td><td>Không chấp nhận ca làm việc đã ghép cặp nhưng bị trả 0 phút bất thường.</td></tr>
+      <tr><td><strong>BR-00.2</strong></td><td>Dữ liệu</td><td>Chống trùng chấm công 15 phút (900 giây); chọn giờ chấm gần khung ca chuẩn và theo cờ sớm/trễ.</td></tr>
+      <tr><td><strong>BR-01</strong></td><td>Nghỉ trưa</td><td>Cặp ca liên tiếp chạm nhau (không có nghỉ giữa) trừ 60 phút nghỉ trưa theo quy định.</td></tr>
+      <tr><td><strong>BR-01.3</strong></td><td>Nghỉ trưa</td><td>Trường hợp cầu nghỉ trưa hợp lệ (đã duyệt cờ sớm/trễ) giữ nguyên, không trừ kép.</td></tr>
+      <tr><td><strong>%TX%</strong></td><td>Tài xế</td><td>2 lần chấm dùng giờ thực tế; ≥ 4 lần chấm có sàn tối thiểu 600 phút (10 giờ), lớn hơn giữ thực tế.</td></tr>
+      <tr><td><strong>PMK00018/62</strong></td><td>Đặc biệt</td><td>2 tài xế đặc thù áp dụng mức cố định 600 phút theo cấu hình riêng.</td></tr>
+      <tr><td><strong>Ca đêm</strong></td><td>Phụ cấp</td><td>Khung giờ 22:00–06:00 tách riêng cột <code>dayMin</code> / <code>nightMin</code>; OT tính từ phút vượt 480.</td></tr>
+      <tr><td><strong>LATE=0</strong></td><td>Chặn trễ</td><td>Khi không duyệt về trễ (<code>allowCheckOutLate = 0</code>), giới hạn giờ ra tối đa +60 phút sau giờ kết thúc ca.</td></tr>
+      <tr><td><strong>Đối chiếu HR</strong></td><td>Kiểm soát</td><td>So sánh <code>hr_discrepancy_report</code> (SQL vs Excel HR) và Rule Trace chi tiết sẽ bổ sung ở Tuần 4.</td></tr>
+    </tbody>
+  </table>
+</div>
+{% endblock %}

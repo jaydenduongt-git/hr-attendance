@@ -1,0 +1,56 @@
+<div class="pager-bar">
+  <span>Hiển thị <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> / <strong>{{ pager.total }}</strong> dòng cần kiểm tra (Trang {{ pager.page }}/{{ pager.total_pages }})</span>
+  <div class="pager-actions">
+    {% if pager.has_prev %}
+      <a class="btn" href="{{ prev_url }}" hx-get="{{ prev_hx_url }}" hx-target="#fraud-panel">‹ Trước</a>
+    {% else %}
+      <span class="btn btn-disabled">‹ Trước</span>
+    {% endif %}
+    {% if pager.has_next %}
+      <a class="btn" href="{{ next_url }}" hx-get="{{ next_hx_url }}" hx-target="#fraud-panel">Sau ›</a>
+    {% else %}
+      <span class="btn btn-disabled">Sau ›</span>
+    {% endif %}
+  </div>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th class="num">Điểm</th>
+        <th>Mức</th>
+        <th>Phân loại</th>
+        <th>Ngày</th>
+        <th>Mã NV</th>
+        <th>Họ tên</th>
+        <th>CN</th>
+        <th>Ca</th>
+        <th class="num">Quẹt</th>
+        <th class="num">Biên độ (p)</th>
+        <th class="num">Trả (p)</th>
+        <th>Tín hiệu cần kiểm tra</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in pager.rows %}
+      <tr>
+        <td class="num"><strong>{{ r.riskScore }}</strong></td>
+        <td><span class="badge {{ 'badge-demo' if r.riskTier in ('HIGH', 'MED') else 'badge-info' }}">{{ r.riskTier }}</span></td>
+        <td>{{ r.riskClass }}</td>
+        <td>{{ r.attendanceDate }}</td>
+        <td><a href="/workhours?q={{ r.employeeCode | urlencode }}&date={{ r.attendanceDate }}">{{ r.employeeCode }}</a></td>
+        <td>{{ r.displayName }}</td>
+        <td>{{ r.branchCode }}</td>
+        <td>{{ r.shiftCode }}</td>
+        <td class="num">{{ r.rawPunchCount }}</td>
+        <td class="num">{{ r.rawSpanMin }}</td>
+        <td class="num">{{ r.paidMin }}</td>
+        <td>{{ r.signalCodes }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="12" class="empty-state">Không có tín hiệu phù hợp với bộ lọc hiện tại.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

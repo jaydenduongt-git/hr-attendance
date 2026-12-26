@@ -132,16 +132,21 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
 
         with (
             patch("app.main.fetch_cockpit", return_value=fake_cockpit),
+            patch("app.main.fetch_branch_summary", return_value=[]),
             patch("app.main.fetch_periods", return_value=[]),
             patch("app.main.fetch_heartbeats", return_value=[]),
             patch("app.main.fetch_daily_attendance_page", return_value=fake_pager),
+            patch("app.main.fetch_employee_summary_page", return_value=empty_pager),
+            patch("app.main.fetch_fraud_signals_page", return_value=empty_pager),
+            patch("app.main.fetch_fraud_tier_counts", return_value=[]),
+            patch("app.main.fetch_fraud_30d", return_value=[]),
             patch("app.main.fetch_risk_queue_page", return_value=empty_pager),
             patch("app.main.fetch_risk_flag_counts", return_value=fake_flags),
             patch("app.main.fetch_adjustments", return_value=[]),
             patch("app.main.fetch_directory_page", return_value=empty_pager),
             patch("app.main.get_engine", return_value=object()),
         ):
-            for path in ("/", "/workhours", "/partials/workhours", "/rule-trace", "/risk", "/partials/risk", "/adjustments", "/directory"):
+            for path in ("/", "/summary", "/workhours", "/partials/workhours", "/rule-trace", "/risk", "/partials/risk", "/fraud", "/partials/fraud", "/adjustments", "/directory", "/rules"):
                 resp = client.get(path)
                 self.assertEqual(resp.status_code, 200, f"GET {path} failed")
                 self.assertIn("no-store", resp.headers.get("Cache-Control", ""))
@@ -174,9 +179,15 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
         client = self._build_client(settings)
         # Client attempts to spoof FOUNDER via headers — must be ignored!
         spoof = {"X-User-Email": "admin@pmk.vn", "X-Dev-Role": "FOUNDER"}
-        for path in ("/", "/risk", "/partials/risk", "/adjustments", "/directory"):
+        for path in ("/", "/summary", "/risk", "/partials/risk", "/fraud", "/partials/fraud", "/adjustments", "/directory"):
             resp = client.get(path, headers=spoof)
             self.assertEqual(resp.status_code, 403, f"Expected 403 for EMPLOYEE on {path}")
+
+        ops_settings = Settings(auth_mode="dev", app_env="local", bind_host="127.0.0.1", dev_user_role="OPS_PAYROLL")
+        ops_client = self._build_client(ops_settings)
+        for path in ("/fraud", "/partials/fraud"):
+            resp = ops_client.get(path, headers=spoof)
+            self.assertEqual(resp.status_code, 403, f"Expected 403 for OPS_PAYROLL on {path}")
 
     def test_unauthenticated_and_iap_fail_closed(self) -> None:
         dev_off = Settings(auth_mode="dev", app_env="local", bind_host="127.0.0.1", dev_auth_enabled_user=False)
@@ -212,9 +223,24 @@ class PortalLiveDatabaseRbacTests(unittest.TestCase):
                     "vwRiskQueue",
                     "vwAdjustmentInbox",
                     "vwEmployeeDirectory",
+                    "vwBranchSummary",
+                    "vwEmployeeSummary",
+                    "vwFraudSignals",
+                    "vwFraud30d",
                 ):
                     cur.execute(f'SELECT * FROM hr."{view_name}" LIMIT 1;')
                     cur.fetchall()
+
+                # Verify exact payroll parity inside vwEmployeeSummary (non-DEMO)
+                cur.execute(
+                    'SELECT COUNT(*), SUM("totalWorkingMin"), SUM("totalManDay") '
+                    'FROM hr."vwEmployeeSummary" WHERE "dataKind" = \'PAYROLL\';'
+                )
+                emp_cnt, sum_min, sum_cong = cur.fetchone()
+                if emp_cnt > 0:
+                    self.assertEqual(emp_cnt, 55)
+                    self.assertEqual(int(sum_min), 604170)
+                    self.assertEqual(str(sum_cong), "1019.98")
 
                 # Every single core*/pii* table MUST be denied
                 for table_name in (

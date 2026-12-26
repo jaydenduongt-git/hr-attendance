@@ -225,7 +225,7 @@
 
 ### 9.2 Folder Layout *(Existing MSSQL Pipeline Stays Untouched)*
 ```text
-hr_portal/
+hrPortal/
   compose.yaml           # PostgreSQL + FastAPI/HTMX app
   db/migrations/         # Single schema hr: "core*", "pii*", "vw*" (quoted camelCase, ...Date)
   db/seed/               # Synthetic seed data only (never commit real PII)
@@ -261,6 +261,6 @@ hr_portal/
 
 ## 10. Immediate Next Step (Founder Approval Required)
 Confirm **Week 1 local kickoff** (and choose PostgreSQL major version: **`PG16`** or **`PG18`** to match Cloud SQL) to scaffold:
-1. `hr_portal/compose.yaml` + `.env.example`,
-2. `hr_portal/db/migrations/001_init_hr.sql` (single schema `hr`, `"core*"`/`"pii*"`/`"vw*"`, non-superuser RBAC roles, `btree_gist` 12-week schedule constraints), and
-3. `hr_portal/db/seed/` (synthetic data) + `hr_portal/tests/test_rbac.py`.
+1. `hrPortal/compose.yaml` + `.env.example`,
+2. `hrPortal/db/migrations/001_init_hr.sql` (single schema `hr`, `"core*"`/`"pii*"`/`"vw*"`, non-superuser RBAC roles, `btree_gist` 12-week schedule constraints), and
+3. `hrPortal/db/seed/` (synthetic data) + `hrPortal/tests/test_rbac.py`.

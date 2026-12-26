@@ -20,6 +20,7 @@ Attendance schedule extraction (Gemini OCR), daily Google Sheets review sync, an
 - `docs/PLAYBOOK_AND_SOP.md` — Complete training playbook, business rules, month-close SOP, and troubleshooting runbook
 - `docs/BRD_VA_HUONG_DAN_REVIEW_HR.md` — Vietnamese BRD, changelog of all 14 fixes (`417b273..80c0af8`), and HR `Reviewed` tab guide
 - `docs/FRAUD_VIEW_AND_HR_ADJUSTMENT_GUIDE.md` — Complete guide & training manual for `vw_AttendanceIntegrityRisk`, `vw_AttendanceIntegrityRisk30d`, `vw_CheckInOutEffective`, and the append-only HR Adjustment Layer
+- `docs/GCP_HR_PORTAL_ARCHITECTURE.md` — Full Google Cloud (`Cloud Run + Cloud SQL PostgreSQL`) HR Portal spec: 12-week rule-based scheduler, time requests, daily reporting, HR & payroll phases, 1-way LAN ingest hardening, PDPL, cutover/rollback, and FinOps guardrails
 
 ## Setup & Verification
 

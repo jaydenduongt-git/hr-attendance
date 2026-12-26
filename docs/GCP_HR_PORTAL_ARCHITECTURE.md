@@ -209,8 +209,58 @@
 
 ---
 
-## 9. Immediate Next Step (Founder Approval Required)
-Confirm **Phase 0 kickoff** to create:
-1. `ingest/lan_punch_agent.py` (1-way `MITACOSQL → Cloud Run` agent with SQLite outbox + SHA-256 + heartbeat),
-2. `sql/postgres/001_hr_schema_and_core.sql` (single schema `hr` with 3 quoted `camelCase` prefixes: `core*`, `pii*`, `vw*` + default-deny RBAC + `btree_gist` 12-week schedule constraints), and
-3. `tests/test_pg_parity.py` (golden parity suite against `8caf0ac`).
+## 9. Local-First → GCP Migration Plan (`\$0` GCP Spend Until Week 5)
+
+### 9.1 Verified Local Environment Facts *(Checked `2026-12-26`)*
+| Check | Actual Local State | Plan Impact |
+|---|---|---|
+| **macOS / CPU / Disk** | `macOS 26.5.1` · `8` cores · `111 Gi` free | Plenty of CPU & disk |
+| **RAM** | **`8 GB`** | Keep local dev lean — no Redis/Celery/Horilla containers |
+| **Docker** | Engine **`29.9.3`** + Compose **`v5.7.0`** (running) | Ready for `compose.yaml` & `Dockerfile` parity tests |
+| **PostgreSQL (native)** | Homebrew **`postgresql@18` (`18.6`)** installed (stopped) | Pin the **same major version** (`16` or `18`) locally and on Cloud SQL before writing migrations |
+| **`hr-attendance/.venv`** | **`Python 3.13.18`** (`psycopg2-binary 2.9.13`, `pymssql 2.4.7`, `SQLAlchemy 2.1.10`, `pydantic 2.14.4`) | Ready for W1–W2; add `fastapi`, `uvicorn`, `jinja2`, `pydantic-settings` in W3 |
+| **`MITACOSQL` (`192.168.1.250:1433`)** | **Reachable** on office LAN/VPN | Ready for W2 1-way punch reader testing |
+
+> **8 GB RAM Tip:** Use native Homebrew PostgreSQL + `Python 3.13` venv for daily dev (saves ~1–2 GB RAM vs Docker Desktop); run `compose.yaml` for portability checks before Week 5.
+
+### 9.2 Folder Layout *(Existing MSSQL Pipeline Stays Untouched)*
+```text
+hr_portal/
+  compose.yaml           # PostgreSQL + FastAPI/HTMX app
+  db/migrations/         # Single schema hr: "core*", "pii*", "vw*" (quoted camelCase, ...Date)
+  db/seed/               # Synthetic seed data only (never commit real PII)
+  ingest/mitaco/         # Read-only MITACOSQL reader -> hr."corePunch" (SQLite outbox)
+  app/                   # FastAPI, Jinja2 templates/, static/ (HTMX + Tailwind)
+  app/auth/              # DevAuth (local only) | IapAuth (Cloud Run prod)
+  tests/{unit,parity}/   # RBAC negative tests + MSSQL->PG golden parity suite
+  deploy/                # Dockerfile + Cloud Run config (unused until Week 5)
+  .env.example           # Identical variable names for local & Secret Manager
+```
+
+### 9.3 Week-by-Week Build Sequence
+| Week | Milestone | Exit Criteria |
+|---|---|---|
+| **W1** | Local DB & RBAC | Migrations run as **non-superuser**; `hr_app` reads `hr."vw*"` only; `hr_pii` reads `hr."pii*"`; synthetic seed loads |
+| **W2** | 1-Way Punch Reader + Payroll Port | Read-only `MITACOSQL` → local `hr."corePunch"` (`UNIQUE` hash, watermark, 72h replay); PG port of `8caf0ac` runs locally |
+| **W3** | Thin Portal UI (`FastAPI + Jinja2 + HTMX`) | Vietnamese-first `375px` mobile UI on `hr."vw*"` only: daily workhours, rule trace, risk queue, adjustment inbox, `DevAuth` |
+| **W4** | 12-Week Scheduler + Parity & Restore Gates | `btree_gist` no-overlap/`≥ 12h` rest; `0` unexplained diffs vs Dec 1–20 (`550,199m`) & Nov `LOCKED` (`1,800` rows); restore drill passes |
+| **W5** | GCP Dev Provisioning *(first `\$` spent)* | Artifact Registry, Cloud SQL PG (matched major version), Secret Manager, Cloud Run (`min=0, max=3`) + migration Job, IAP |
+| **W6** | Shadow Run → Cutover | Parity re-verified on Cloud SQL; Sheet frozen read-only (never deleted); HR/Finance sign-off |
+
+### 9.4 Build-Once, Deploy-Twice Contract & Gotchas
+- **Identical local & GCP:** PostgreSQL major version, single `hr` schema (`"core*"`/`"pii*"`/`"vw*"`), FastAPI/Jinja2/HTMX code, `Dockerfile`, migrations, `pytest` parity & RBAC suites, and on-prem `MITACOSQL` reader.
+- **Swaps via `.env` / Secret Manager:** `DATABASE_URL` (local TCP → `/cloudsql/<conn>`), `APP_ENV`, `BASE_URL`, `DevAuth` → `IapAuth`.
+- **Mandatory Gotchas Prevented Upfront:**
+  1. **`DevAuth` fail-safe:** refuse to start `DevAuth` whenever `K_SERVICE` is set (Cloud Run sets it automatically).
+  2. **Non-superuser migrations:** only Cloud SQL–supported extensions (`pgcrypto`, `btree_gist`).
+  3. **Vietnamese sorting (`đ/Đ`):** explicit ICU collation (`"vi-x-icu"`) on name columns.
+  4. **Pool sizing:** bound SQLAlchemy pool size × `max_instances` (`3`) against Cloud SQL connection limits.
+  5. **Readiness gates before spending `\$1` on GCP:** payroll parity (`0` diffs), RBAC/PII negative tests, empty-PG restore drill, clean `docker compose up` portability test, and Vietnam PDPL sign-off.
+
+---
+
+## 10. Immediate Next Step (Founder Approval Required)
+Confirm **Week 1 local kickoff** (and choose PostgreSQL major version: **`PG16`** or **`PG18`** to match Cloud SQL) to scaffold:
+1. `hr_portal/compose.yaml` + `.env.example`,
+2. `hr_portal/db/migrations/001_init_hr.sql` (single schema `hr`, `"core*"`/`"pii*"`/`"vw*"`, non-superuser RBAC roles, `btree_gist` 12-week schedule constraints), and
+3. `hr_portal/db/seed/` (synthetic data) + `hr_portal/tests/test_rbac.py`.

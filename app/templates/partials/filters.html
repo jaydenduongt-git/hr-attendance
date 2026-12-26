@@ -1,7 +1,7 @@
 {% macro multi_select(name, label, options, selected) %}
-<details class="multi-dd">
+<details class="multi-dd" data-label="{{ label }}">
   <summary>
-    {{ label }}{% if selected %} ({{ selected | length }}){% else %}: Tất cả{% endif %} ▾
+    {{ label }}{% if selected %} ({{ selected | length }}): {{ selected[:2] | join(', ') }}{% if selected | length > 2 %}…{% endif %}{% else %}: Tất cả{% endif %} ▾
   </summary>
   <div class="multi-dd-menu" role="group" aria-label="{{ label }}">
     {% for opt in options %}
@@ -35,4 +35,19 @@
   {% set _ = month_opts.append({'value': m | string, 'label': 'Tháng ' ~ m}) %}
 {% endfor %}
 {{ multi_select('month', 'Tháng', month_opts, selected_months) }}
+{% endmacro %}
+
+{% macro active_filters_strip(active_filters, clear_url) %}
+{% if active_filters %}
+<div class="active-filters" aria-label="Bộ lọc đang áp dụng">
+  <span>Đang lọc:</span>
+  {% for af in active_filters %}
+    <span class="active-chip">
+      {{ af.label }}: {{ af.value }}
+      {% if af.remove_url %}<a href="{{ af.remove_url }}" title="Bỏ lọc">×</a>{% endif %}
+    </span>
+  {% endfor %}
+  <a class="btn" href="{{ clear_url }}">Xóa tất cả</a>
+</div>
+{% endif %}
 {% endmacro %}

@@ -1,3 +1,5 @@
+{% from "partials/filters.html" import active_filters_strip %}
+{{ active_filters_strip(active_filters, clear_url) }}
 <div class="pager-bar">
   <span>Hiển thị <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> / <strong>{{ pager.total }}</strong> dòng (Trang {{ pager.page }}/{{ pager.total_pages }})</span>
   <div class="pager-actions">

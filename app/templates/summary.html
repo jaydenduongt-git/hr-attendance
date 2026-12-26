@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% from "partials/filters.html" import multi_select %}
+{% from "partials/filters.html" import multi_select, active_filters_strip %}
 {% block content %}
 <div class="page-header">
   <h1>Tổng hợp theo nhân viên</h1>
   <span class="subtitle">Nguồn: <code>hr."vwEmployeeSummary"</code> · Mặc định ẩn dữ liệu mẫu</span>
 </div>
 
-<form class="filter-bar" method="get" action="/summary">
+<form class="filter-bar" method="get" action="/summary" data-auto-submit="true">
   {{ multi_select('branch', 'Chi nhánh', all_branches, selected_branches) }}
   <input type="search" name="q" value="{{ q }}" placeholder="Tìm mã NV hoặc tên..." aria-label="Tìm nhân sự">
   <label class="toggle-label">
@@ -17,6 +17,7 @@
   <a class="btn" href="/summary">Xóa lọc</a>
 </form>
 
+{{ active_filters_strip(active_filters, clear_url) }}
 <div class="pager-bar">
   <span>Hiển thị <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> / <strong>{{ pager.total }}</strong> nhân viên (Trang {{ pager.page }}/{{ pager.total_pages }})</span>
   <div class="pager-actions">

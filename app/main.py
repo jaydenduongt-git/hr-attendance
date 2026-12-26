@@ -72,6 +72,41 @@ def _query_url(base_path: str, **params: Any) -> str:
     return f"{base_path}?{urlencode(clean, doseq=True)}" if clean else base_path
 
 
+def _build_active_filters(base_path: str, params: dict[str, Any]) -> list[dict[str, str]]:
+    """Build removable chip descriptors for every currently active filter."""
+    label_map = {
+        "branch": "Chi nhánh",
+        "flag": "Cờ",
+        "tier": "Mức",
+        "rclass": "Loại",
+        "signal": "Tín hiệu",
+        "year": "Năm",
+        "month": "Tháng",
+        "start_date": "Từ ngày",
+        "end_date": "Đến ngày",
+        "q": "Tìm",
+        "include_demo": "Dữ liệu mẫu",
+    }
+    chips: list[dict[str, str]] = []
+    for key, val in params.items():
+        if val in ("", None, False) or val == []:
+            continue
+        label = label_map.get(key, key)
+        if isinstance(val, list):
+            for item in val:
+                remaining = [x for x in val if x != item]
+                next_params = {**params, key: remaining}
+                display = f"T{item}" if key == "month" else str(item)
+                chips.append({"label": label, "value": display, "remove_url": _query_url(base_path, **next_params)})
+        elif key == "include_demo":
+            next_params = {**params, key: None}
+            chips.append({"label": label, "value": "Đang hiện", "remove_url": _query_url(base_path, **next_params)})
+        else:
+            next_params = {**params, key: None}
+            chips.append({"label": label, "value": str(val), "remove_url": _query_url(base_path, **next_params)})
+    return chips
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     get_settings().validate_startup_security()
@@ -177,6 +212,8 @@ def create_app() -> FastAPI:
             "start_date": start_date,
             "end_date": end_date,
             "include_demo": include_demo,
+            "active_filters": _build_active_filters("/workhours", filters),
+            "clear_url": "/workhours",
             "prev_url": _query_url("/workhours", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
             "next_url": _query_url("/workhours", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
             "prev_hx_url": _query_url("/partials/workhours", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
@@ -226,6 +263,8 @@ def create_app() -> FastAPI:
                 "request": request,
                 "user": user,
                 "pager": pager,
+                "active_filters": _build_active_filters("/workhours", filters),
+                "clear_url": "/workhours",
                 "prev_url": _query_url("/workhours", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/workhours", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
                 "prev_hx_url": _query_url("/partials/workhours", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
@@ -282,6 +321,8 @@ def create_app() -> FastAPI:
                 "end_date": end_date,
                 "q": q,
                 "include_demo": include_demo,
+                "active_filters": _build_active_filters("/rule-trace", filters),
+                "clear_url": "/rule-trace",
                 "prev_url": _query_url("/rule-trace", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/rule-trace", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
             },
@@ -347,6 +388,8 @@ def create_app() -> FastAPI:
                 "start_date": start_date,
                 "end_date": end_date,
                 "include_demo": include_demo,
+                "active_filters": _build_active_filters("/risk", filters),
+                "clear_url": "/risk",
                 "prev_url": _query_url("/risk", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/risk", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
                 "prev_hx_url": _query_url("/partials/risk", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
@@ -399,6 +442,8 @@ def create_app() -> FastAPI:
                 "request": request,
                 "user": user,
                 "pager": pager,
+                "active_filters": _build_active_filters("/risk", filters),
+                "clear_url": "/risk",
                 "prev_url": _query_url("/risk", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/risk", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
                 "prev_hx_url": _query_url("/partials/risk", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
@@ -457,6 +502,8 @@ def create_app() -> FastAPI:
                 "selected_branches": branch,
                 "q": q,
                 "include_demo": include_demo,
+                "active_filters": _build_active_filters("/directory", filters),
+                "clear_url": "/directory",
                 "prev_url": _query_url("/directory", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/directory", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
             },
@@ -494,6 +541,8 @@ def create_app() -> FastAPI:
                 "selected_branches": branch,
                 "q": q,
                 "include_demo": include_demo,
+                "active_filters": _build_active_filters("/summary", filters),
+                "clear_url": "/summary",
                 "prev_url": _query_url("/summary", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/summary", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
             },
@@ -567,6 +616,8 @@ def create_app() -> FastAPI:
                 "start_date": start_date,
                 "end_date": end_date,
                 "q": q,
+                "active_filters": _build_active_filters("/fraud", filters),
+                "clear_url": "/fraud",
                 "prev_url": _query_url("/fraud", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/fraud", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
                 "prev_hx_url": _query_url("/partials/fraud", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
@@ -622,6 +673,8 @@ def create_app() -> FastAPI:
                 "request": request,
                 "user": user,
                 "pager": pager,
+                "active_filters": _build_active_filters("/fraud", filters),
+                "clear_url": "/fraud",
                 "prev_url": _query_url("/fraud", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
                 "next_url": _query_url("/fraud", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
                 "prev_hx_url": _query_url("/partials/fraud", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",

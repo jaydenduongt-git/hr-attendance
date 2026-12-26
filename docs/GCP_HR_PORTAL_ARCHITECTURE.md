@@ -20,18 +20,12 @@
                                         ▼
 ┌──────────────────────────── GOOGLE CLOUD (asia-southeast1) ──────────────────────┐
 │  Cloud Run: Ingest API (min=0, max=3, invoker-only SA)                           │
-│     └─► hr.raw_punch (UNIQUE punchHash, ON CONFLICT DO NOTHING)                  │
+│     └─► hr."corePunch" (UNIQUE "punchHash", ON CONFLICT DO NOTHING)              │
 │                                                                                  │
-│  Cloud SQL: PostgreSQL 16+ (ONE schema: hr; functional prefixes on all objects)  │
-│     ├─ hr.raw_*      Immutable MITA punches + ingest heartbeats                  │
-│     ├─ hr.core_*     Non-PII employees, branches, org, certs                     │
-│     ├─ hr.pii_*      Restricted ID, bank, DOB, phone, address (HR Admin only)    │
-│     ├─ hr.sched_*    12-week advance schedule engine + templates + holidays      │
-│     ├─ hr.req_*      Employee time/leave/swap/OT requests + approval events      │
-│     ├─ hr.payroll_*  Parity-tested port of 8caf0ac + locked snapshots + RETRO    │
-│     ├─ hr.risk_*     Fraud/error dispositions + hr.vw_risk_* (daily + 30d)       │
-│     ├─ hr.portal_*   Portal users, sessions, audit log, evidence metadata        │
-│     └─ hr.vw_mart_*  De-identified aggregates for BI / dashboards                │
+│  Cloud SQL: PostgreSQL 16+ (ONE schema: hr; 3 prefixes in quoted camelCase)      │
+│     ├─ hr."core*"  Everyday HR work (punches, org, schedules, requests, payroll) │
+│     ├─ hr."pii*"   Private sensitive data (ID, bank, DOB, phone, salary)         │
+│     └─ hr."vw*"    Read-only report/portal/BI views (safe, PII-excluded)         │
 │                                                                                  │
 │  Cloud Scheduler + Cloud Run Jobs (scale to zero; NO Redis / Celery!)            │
 │     ├─ Payroll refresh (PRELIM / FINAL) + Rule Trace generation                  │
@@ -53,8 +47,8 @@
 > **Stop-Overbuilding Rule:** Every phase ships measurable value, passes its exit gate, and avoids microservices, Kubernetes, native mobile apps, Redis/Celery bloat, and duplicate payroll engines.
 
 ### Phase 0 — Foundation, Data Path & Legal Gate *(Weeks 1–2)*
-- **1-way LAN `MITACOSQL → Cloud Run Ingest` agent** (`hr.raw_punch` + `hr.raw_agent_heartbeat`).
-- **Single PostgreSQL schema `hr` with functional prefixes** (`raw_`, `core_`, `pii_`, `sched_`, `req_`, `payroll_`, `risk_`, `portal_`, `mart_`, views prefixed `vw_<prefix>_`) + default-deny (`REVOKE ALL ON SCHEMA hr FROM PUBLIC;`) + per-object RBAC grants (`ingest_rw`, `portal_ro`, `portal_rw`, `payroll_job`) verified by automated CI prefix/privilege tests.
+- **1-way LAN `MITACOSQL → Cloud Run Ingest` agent** (`hr."corePunch"` + `hr."coreAgentHeartbeat"`).
+- **Single PostgreSQL schema `hr` with 3 quoted `camelCase` prefixes** (**Core · Private · Views**: `core*`, `pii*`, `vw*`) + default-deny (`REVOKE ALL ON SCHEMA hr FROM PUBLIC;`) + per-object RBAC grants (`ingest_rw`, `portal_ro`, `portal_rw`, `payroll_job`) verified by automated CI prefix/privilege tests.
 - **T-SQL → PostgreSQL payroll parity port** of `8caf0ac` (`BR-00..BR-03`, Option C `900s` debounce, `≤ 60m` `late=0` OUT cap, `BR-01` `-60m`, `BR-01.3` lunch bridge, `%TX%` `≥ 4` raw `600m` floor, `PMK00018`/`62` config-driven `600m`).
 - **Vietnam PDPL compliance gate** (Law No. 91/2025/QH15 Art. 20 — legal sign-off on cross-border transfer to `asia-southeast1` or exemption documentation within 60 days; **never export biometric templates**).
 - **Automated backups, restore drill, and `50/80/90/100%` billing alerts.**
@@ -128,18 +122,18 @@
 | **LAN / Cloud outage** | Encrypted local SQLite outbox (`≥ 7 days` capacity), exponential backoff with jitter, idempotent replay on reconnect. |
 | **Authentication** | Outbound HTTPS `443` only; keyless **Workload Identity Federation** (short-lived OIDC tokens), invoker-only service account. |
 | **Duplicate punches** | `SHA-256` over canonical immutable source fields (`deviceCode\|punchDateLocal\|deviceName\|sourceId`); DB `UNIQUE` + `ON CONFLICT DO NOTHING`. |
-| **Silent agent death** | Independent `60s` heartbeat to `hr.raw_agent_heartbeat`; page after **3 missed heartbeats** (`3m`). |
+| **Silent agent death** | Independent `60s` heartbeat to `hr."coreAgentHeartbeat"`; page after **3 missed heartbeats** (`3m`). |
 
 ---
 
 ## 4. 12-Week Scheduler PostgreSQL Data Model (Key Constraints)
 
-*(Single schema `hr`, lowercase `snake_case` functional prefixes on tables/views, quoted `camelCase` columns, and `...Date` timestamp suffixes.)*
+*(Single schema `hr`, 3 quoted `camelCase` prefixes: `core*`, `pii*`, `vw*`; timestamp columns end in `...Date`.)*
 
-- **`hr.sched_version`:** `(versionId, branchId, periodStart, status ['DRAFT'|'PUBLISHED'|'LOCKED'], supersedesId, publishedBy, publishedDate)`. Partial unique index `(branchId, periodStart) WHERE status = 'PUBLISHED'`; trigger blocks mutations when `LOCKED`.
-- **`hr.sched_shift_template`:** `(templateId, shiftCode, startLocal, durationMin, expectedPunches, breakRuleCode, isNightEligible)`.
-- **`hr.sched_rotation_pattern` & `hr.sched_rotation_slot`:** `(patternId, dayIdx 0..83, templateId)` expanding into 12 weeks (`84` days).
-- **`hr.sched_assignment`:** `(assignmentId, versionId, employeeId, period tstzrange, restBlock tstzrange, origin ['ROTATION'|'SWAP'|'OPEN_PICKUP'|'EXTRA'|'OVERRIDE'], costCenterId)` using `(d + startLocal) AT TIME ZONE 'Asia/Ho_Chi_Minh'`.
+- **`hr."coreSchedVersion"`:** `(versionId, branchId, periodStart, status ['DRAFT'|'PUBLISHED'|'LOCKED'], supersedesId, publishedBy, publishedDate)`. Partial unique index `(branchId, periodStart) WHERE status = 'PUBLISHED'`; trigger blocks mutations when `LOCKED`.
+- **`hr."coreShiftTemplate"`:** `(templateId, shiftCode, startLocal, durationMin, expectedPunches, breakRuleCode, isNightEligible)`.
+- **`hr."coreRotationPattern"` & `hr."coreRotationSlot"`:** `(patternId, dayIdx 0..83, templateId)` expanding into 12 weeks (`84` days).
+- **`hr."coreShiftAssignment"`:** `(assignmentId, versionId, employeeId, period tstzrange, restBlock tstzrange, origin ['ROTATION'|'SWAP'|'OPEN_PICKUP'|'EXTRA'|'OVERRIDE'], costCenterId)` using `(d + startLocal) AT TIME ZONE 'Asia/Ho_Chi_Minh'`.
   - **Single DB constraint covering both no-overlap AND `≥ 12h` rest** (`btree_gist` extension):
     ```sql
     EXCLUDE USING gist (
@@ -152,9 +146,9 @@
 - **Set-based publish-time validator** (run before `DRAFT → PUBLISHED`):
   - `≤ 2` shifts per local day (`split shift = 2`).
   - `≥ 24h` continuous weekly rest (via `LEAD` gap check).
-  - `hr.sched_branch_staffing_rule` `(dayType, templateId, roleCode, minHeadcount)`.
-  - `hr.core_employee_cert` `(employeeId, certCode, validFrom, validTo)` covers every shift date.
-- **`hr.sched_holiday_calendar`:** `(holidayDate, branchId NULL=all, action, multiplier)` — precedence: **`holiday > branch exception > rotation`**.
+  - `hr."coreBranchStaffingRule"` `(dayType, templateId, roleCode, minHeadcount)`.
+  - `hr."coreEmployeeCert"` `(employeeId, certCode, validFrom, validTo)` covers every shift date.
+- **`hr."coreHolidayCalendar"`:** `(holidayDate, branchId NULL=all, action, multiplier)` — precedence: **`holiday > branch exception > rotation`**.
 
 ---
 
@@ -174,8 +168,8 @@
 
 ## 6. Security, Privacy & Vietnam PDPL Checklist
 
-- **Identity & SSO:** validate IAP / Cloudflare Access JWT on every request; auto-revoke portal access when `NHANVIEN` / `hr.core_employee` turns inactive. *(Note: Cloudflare Access free tier covers `≤ 50` users; PMK has `55+` active — use **Google Cloud IAP** or budget seats/kiosk auth for Phase 2+ employee self-service.)*
-- **PII Isolation (Single-Schema Per-Object RBAC):** `hr.pii_*` tables (salary, national ID, bank account, DOB, phone, address) are isolated via `REVOKE ALL ON SCHEMA hr FROM PUBLIC` + `ALTER DEFAULT PRIVILEGES` revokes + explicit per-table/view `GRANT`s verified by a CI privilege test. Allowlisted `hr.vw_portal_*` views omit PII.
+- **Identity & SSO:** validate IAP / Cloudflare Access JWT on every request; auto-revoke portal access when `NHANVIEN` / `hr."coreEmployee"` turns inactive. *(Note: Cloudflare Access free tier covers `≤ 50` users; PMK has `55+` active — use **Google Cloud IAP** or budget seats/kiosk auth for Phase 2+ employee self-service.)*
+- **PII Isolation (Single-Schema Per-Object RBAC):** `hr."pii*"` tables (salary, national ID, bank account, DOB, phone, address) are isolated via `REVOKE ALL ON SCHEMA hr FROM PUBLIC` + `ALTER DEFAULT PRIVILEGES` revokes + explicit per-table/view `GRANT`s verified by a CI privilege test. Allowlisted `hr."vw*"` views omit PII.
 - **Audit Logging:** append-only log of sensitive reads, exports, approvals, and period actions (`actor`, `runId`, `action`, `eventDate`, PII redacted).
 - **Vietnam PDPL (Law No. 91/2025/QH15 Art. 20):** minimize exported PII, **never export biometric fingerprint/face templates**, encrypt at rest & in transit, and obtain legal sign-off on cross-border transfer impact assessment (`60`-day filing requirement unless exemption applies) **before** production cutover.
 
@@ -218,5 +212,5 @@
 ## 9. Immediate Next Step (Founder Approval Required)
 Confirm **Phase 0 kickoff** to create:
 1. `ingest/lan_punch_agent.py` (1-way `MITACOSQL → Cloud Run` agent with SQLite outbox + SHA-256 + heartbeat),
-2. `sql/postgres/001_hr_schema_and_raw.sql` (single schema `hr` with `raw_`, `core_`, `pii_`, `sched_`, `req_`, `payroll_`, `risk_`, `portal_`, `mart_` prefixes + default-deny RBAC + `btree_gist` 12-week schedule constraints), and
+2. `sql/postgres/001_hr_schema_and_core.sql` (single schema `hr` with 3 quoted `camelCase` prefixes: `core*`, `pii*`, `vw*` + default-deny RBAC + `btree_gist` 12-week schedule constraints), and
 3. `tests/test_pg_parity.py` (golden parity suite against `8caf0ac`).

@@ -7,10 +7,12 @@ Unified HR Portal & Attendance/Payroll monorepo for PMK Foods.
 - `db/migrations/` — Local-first PostgreSQL 18 migrations (single schema `hr`: quoted `camelCase` prefixes `core*`, `pii*`, `vw*`, zero `_`).
 - `db/seed/` — Synthetic local development seed data (zero real PII).
 - `ingest/mitaco/reader.py` — 1-way read-only `MITACOSQL` → `PostgreSQL 18` punch reader (SHA-256 hash, 72h rolling replay, SQLite watermark, heartbeat).
+- `ingest/mitaco/syncEmployeePayroll.py` — 1-way read-only non-PII `NHANVIEN` + `tbl_AttendancePayrollFinal` sync with atomic parity rollback.
 - `payroll/engine.py` — Pure `Decimal` `ROUND_HALF_UP` parity port of PMK's live T-SQL engine (`8caf0ac`).
 - `requirements/` — Layered dependency manifests (`base.txt`, `ingest.txt`, `portal.txt`, `dev.txt`) so Cloud Run, the LAN agent, and local dev stay lean.
-- `app/` — Read-only Vietnamese-first HR Portal (`FastAPI + Jinja2 + HTMX` vendored locally, zero Node build step, `hr."vw*"` only).
-- `tests/` — Root `hrPortal` schema, naming, RBAC, reader, portal security, and golden payroll parity tests.
+- `app/` — Read-only Vietnamese-first HR Portal (`FastAPI + Jinja2 + HTMX` vendored locally, multi-select/date-range filters, accent-insensitive autocomplete, indexed PG18 fraud protection, `hr."vw*"` only).
+- `docs/WEEK3_HANDOFF.md` — Current verified state, parity table, shipped commits, and Week 4 next-steps checklist.
+- `tests/` — Root `hrPortal` schema, naming, RBAC, reader, sync, portal security, and golden payroll parity tests.
 - `compose.yaml` & `.env.example` — Local PostgreSQL 18 setup matching Cloud SQL PG18.
 
 ## Quick Commands

@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -16,13 +17,15 @@ from sqlalchemy.engine import Engine
 from app.auth import PortalUser, require_roles
 from app.config import get_settings
 from app.db import (
+    DEFAULT_PAGE_SIZE,
     fetch_adjustments,
     fetch_cockpit,
-    fetch_daily_attendance,
-    fetch_directory,
+    fetch_daily_attendance_page,
+    fetch_directory_page,
     fetch_heartbeats,
     fetch_periods,
-    fetch_risk_queue,
+    fetch_risk_flag_counts,
+    fetch_risk_queue_page,
     get_engine,
 )
 
@@ -39,6 +42,11 @@ CSP_POLICY = (
     "base-uri 'self'; "
     "frame-ancestors 'none'"
 )
+
+
+def _query_url(base_path: str, **params: Any) -> str:
+    clean = {k: v for k, v in params.items() if v not in ("", None, False)}
+    return f"{base_path}?{urlencode(clean)}" if clean else base_path
 
 
 @asynccontextmanager
@@ -89,6 +97,7 @@ def create_app() -> FastAPI:
             "cockpit": fetch_cockpit(engine),
             "periods": fetch_periods(engine),
             "heartbeats": fetch_heartbeats(engine, limit=5),
+            "risk_flags": fetch_risk_flag_counts(engine, include_demo=False),
         }
         return TEMPLATES.TemplateResponse(request=request, name="cockpit.html", context=context)
 
@@ -97,18 +106,36 @@ def create_app() -> FastAPI:
         request: Request,
         branch: str = Query(default="", max_length=20),
         q: str = Query(default="", max_length=50),
+        date: str = Query(default="", max_length=10),
+        include_demo: bool = Query(default=False),
+        page: int = Query(default=1, ge=1),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
-        rows = fetch_daily_attendance(engine, branch_code=branch, search=q)
+        pager = fetch_daily_attendance_page(
+            engine,
+            branch_code=branch,
+            search=q,
+            attendance_date=date,
+            include_demo=include_demo,
+            page=page,
+            page_size=DEFAULT_PAGE_SIZE,
+        )
+        filters = {"branch": branch, "q": q, "date": date, "include_demo": include_demo or None}
         context: dict[str, Any] = {
             "request": request,
             "user": user,
             "active_nav": "workhours",
             "page_title": "Giờ công hàng ngày",
-            "rows": rows,
+            "pager": pager,
             "branch": branch,
             "q": q,
+            "date": date,
+            "include_demo": include_demo,
+            "prev_url": _query_url("/workhours", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+            "next_url": _query_url("/workhours", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+            "prev_hx_url": _query_url("/partials/workhours", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+            "next_hx_url": _query_url("/partials/workhours", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
         }
         return TEMPLATES.TemplateResponse(request=request, name="workhours.html", context=context)
 
@@ -117,24 +144,53 @@ def create_app() -> FastAPI:
         request: Request,
         branch: str = Query(default="", max_length=20),
         q: str = Query(default="", max_length=50),
+        date: str = Query(default="", max_length=10),
+        include_demo: bool = Query(default=False),
+        page: int = Query(default=1, ge=1),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
-        rows = fetch_daily_attendance(engine, branch_code=branch, search=q)
+        pager = fetch_daily_attendance_page(
+            engine,
+            branch_code=branch,
+            search=q,
+            attendance_date=date,
+            include_demo=include_demo,
+            page=page,
+            page_size=DEFAULT_PAGE_SIZE,
+        )
+        filters = {"branch": branch, "q": q, "date": date, "include_demo": include_demo or None}
         return TEMPLATES.TemplateResponse(
             request=request,
-            name="partials/workhours_rows.html",
-            context={"request": request, "user": user, "rows": rows},
+            name="partials/workhours_panel.html",
+            context={
+                "request": request,
+                "user": user,
+                "pager": pager,
+                "prev_url": _query_url("/workhours", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/workhours", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+                "prev_hx_url": _query_url("/partials/workhours", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+                "next_hx_url": _query_url("/partials/workhours", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+            },
         )
 
     @application.get("/rule-trace", response_class=HTMLResponse)
     def rule_trace(
         request: Request,
         q: str = Query(default="", max_length=50),
+        include_demo: bool = Query(default=False),
+        page: int = Query(default=1, ge=1),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL", "EMPLOYEE")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
-        rows = fetch_daily_attendance(engine, search=q, limit=50)
+        pager = fetch_daily_attendance_page(
+            engine,
+            search=q,
+            include_demo=include_demo,
+            page=page,
+            page_size=50,
+        )
+        filters = {"q": q, "include_demo": include_demo or None}
         return TEMPLATES.TemplateResponse(
             request=request,
             name="rule_trace.html",
@@ -143,8 +199,11 @@ def create_app() -> FastAPI:
                 "user": user,
                 "active_nav": "rule_trace",
                 "page_title": "Giải trình quy tắc",
-                "rows": rows,
+                "pager": pager,
                 "q": q,
+                "include_demo": include_demo,
+                "prev_url": _query_url("/rule-trace", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/rule-trace", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
             },
         )
 
@@ -152,10 +211,26 @@ def create_app() -> FastAPI:
     def risk_queue(
         request: Request,
         branch: str = Query(default="", max_length=20),
+        flag: str = Query(default="", max_length=50),
+        q: str = Query(default="", max_length=50),
+        date: str = Query(default="", max_length=10),
+        include_demo: bool = Query(default=False),
+        page: int = Query(default=1, ge=1),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
-        rows = fetch_risk_queue(engine, branch_code=branch)
+        pager = fetch_risk_queue_page(
+            engine,
+            branch_code=branch,
+            flag=flag,
+            search=q,
+            attendance_date=date,
+            include_demo=include_demo,
+            page=page,
+            page_size=DEFAULT_PAGE_SIZE,
+        )
+        flag_counts = fetch_risk_flag_counts(engine, include_demo=include_demo)
+        filters = {"branch": branch, "flag": flag, "q": q, "date": date, "include_demo": include_demo or None}
         return TEMPLATES.TemplateResponse(
             request=request,
             name="risk.html",
@@ -164,8 +239,17 @@ def create_app() -> FastAPI:
                 "user": user,
                 "active_nav": "risk",
                 "page_title": "Cảnh báo bất thường",
-                "rows": rows,
+                "pager": pager,
+                "flag_counts": flag_counts,
                 "branch": branch,
+                "flag": flag,
+                "q": q,
+                "date": date,
+                "include_demo": include_demo,
+                "prev_url": _query_url("/risk", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/risk", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+                "prev_hx_url": _query_url("/partials/risk", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+                "next_hx_url": _query_url("/partials/risk", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
             },
         )
 
@@ -173,14 +257,37 @@ def create_app() -> FastAPI:
     def risk_partial(
         request: Request,
         branch: str = Query(default="", max_length=20),
+        flag: str = Query(default="", max_length=50),
+        q: str = Query(default="", max_length=50),
+        date: str = Query(default="", max_length=10),
+        include_demo: bool = Query(default=False),
+        page: int = Query(default=1, ge=1),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
-        rows = fetch_risk_queue(engine, branch_code=branch)
+        pager = fetch_risk_queue_page(
+            engine,
+            branch_code=branch,
+            flag=flag,
+            search=q,
+            attendance_date=date,
+            include_demo=include_demo,
+            page=page,
+            page_size=DEFAULT_PAGE_SIZE,
+        )
+        filters = {"branch": branch, "flag": flag, "q": q, "date": date, "include_demo": include_demo or None}
         return TEMPLATES.TemplateResponse(
             request=request,
-            name="partials/risk_rows.html",
-            context={"request": request, "user": user, "rows": rows},
+            name="partials/risk_panel.html",
+            context={
+                "request": request,
+                "user": user,
+                "pager": pager,
+                "prev_url": _query_url("/risk", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/risk", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+                "prev_hx_url": _query_url("/partials/risk", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+                "next_hx_url": _query_url("/partials/risk", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
+            },
         )
 
     @application.get("/adjustments", response_class=HTMLResponse)
@@ -205,11 +312,22 @@ def create_app() -> FastAPI:
     @application.get("/directory", response_class=HTMLResponse)
     def directory(
         request: Request,
+        branch: str = Query(default="", max_length=20),
         q: str = Query(default="", max_length=50),
+        include_demo: bool = Query(default=False),
+        page: int = Query(default=1, ge=1),
         user: PortalUser = Depends(require_roles("FOUNDER", "HR", "OPS_PAYROLL")),
         engine: Engine = Depends(get_engine),
     ) -> HTMLResponse:
-        rows = fetch_directory(engine, search=q)
+        pager = fetch_directory_page(
+            engine,
+            branch_code=branch,
+            search=q,
+            include_demo=include_demo,
+            page=page,
+            page_size=DEFAULT_PAGE_SIZE,
+        )
+        filters = {"branch": branch, "q": q, "include_demo": include_demo or None}
         return TEMPLATES.TemplateResponse(
             request=request,
             name="directory.html",
@@ -218,8 +336,12 @@ def create_app() -> FastAPI:
                 "user": user,
                 "active_nav": "directory",
                 "page_title": "Danh bạ nhân sự",
-                "rows": rows,
+                "pager": pager,
+                "branch": branch,
                 "q": q,
+                "include_demo": include_demo,
+                "prev_url": _query_url("/directory", page=pager["page"] - 1, **filters) if pager["has_prev"] else "",
+                "next_url": _query_url("/directory", page=pager["page"] + 1, **filters) if pager["has_next"] else "",
             },
         )
 

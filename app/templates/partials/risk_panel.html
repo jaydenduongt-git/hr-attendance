@@ -1,0 +1,56 @@
+<div class="pager-bar">
+  <span>Hiển thị <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> / <strong>{{ pager.total }}</strong> cảnh báo (Trang {{ pager.page }}/{{ pager.total_pages }})</span>
+  <div class="pager-actions">
+    {% if pager.has_prev %}
+      <a class="btn" href="{{ prev_url }}" hx-get="{{ prev_hx_url }}" hx-target="#risk-panel">‹ Trước</a>
+    {% else %}
+      <span class="btn btn-disabled">‹ Trước</span>
+    {% endif %}
+    {% if pager.has_next %}
+      <a class="btn" href="{{ next_url }}" hx-get="{{ next_hx_url }}" hx-target="#risk-panel">Sau ›</a>
+    {% else %}
+      <span class="btn btn-disabled">Sau ›</span>
+    {% endif %}
+  </div>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Ngày</th>
+        <th>Mã NV</th>
+        <th>Họ tên</th>
+        <th>CN</th>
+        <th>Ca</th>
+        <th class="num">Phút</th>
+        <th>Cờ cảnh báo</th>
+        <th>Nguồn</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in pager.rows %}
+      <tr>
+        <td>{{ r.attendanceDate }}</td>
+        <td>{{ r.employeeCode }}</td>
+        <td>{{ r.displayName }}</td>
+        <td>{{ r.branchCode or '—' }}</td>
+        <td>{{ r.shiftCode }}</td>
+        <td class="num">{{ r.totalWorkingMin }}</td>
+        <td><span class="badge badge-demo">{{ r.punchStatusFlag }}</span></td>
+        <td>
+          {% if r.dataKind == 'DEMO' %}
+            <span class="badge badge-demo">Dữ liệu mẫu</span>
+          {% else %}
+            <span class="badge badge-info">PAYROLL</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="8" class="empty-state">Không có cảnh báo phù hợp với bộ lọc hiện tại.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

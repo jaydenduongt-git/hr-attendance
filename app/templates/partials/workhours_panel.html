@@ -1,0 +1,61 @@
+<div class="pager-bar">
+  <span>Hiển thị <strong>{{ pager.start_idx }}–{{ pager.end_idx }}</strong> / <strong>{{ pager.total }}</strong> dòng (Trang {{ pager.page }}/{{ pager.total_pages }})</span>
+  <div class="pager-actions">
+    {% if pager.has_prev %}
+      <a class="btn" href="{{ prev_url }}" hx-get="{{ prev_hx_url }}" hx-target="#workhours-panel">‹ Trước</a>
+    {% else %}
+      <span class="btn btn-disabled">‹ Trước</span>
+    {% endif %}
+    {% if pager.has_next %}
+      <a class="btn" href="{{ next_url }}" hx-get="{{ next_hx_url }}" hx-target="#workhours-panel">Sau ›</a>
+    {% else %}
+      <span class="btn btn-disabled">Sau ›</span>
+    {% endif %}
+  </div>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Ngày</th>
+        <th>Mã NV</th>
+        <th>Họ tên</th>
+        <th>CN</th>
+        <th>Ca</th>
+        <th class="num">Tổng (phút)</th>
+        <th class="num">Ngày</th>
+        <th class="num">Đêm</th>
+        <th class="num">OT</th>
+        <th class="num">Công</th>
+        <th>Trạng thái</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in pager.rows %}
+      <tr>
+        <td>{{ r.attendanceDate }}</td>
+        <td>
+          {{ r.employeeCode }}
+          {% if r.employeeCode and r.employeeCode.startswith('DEMO') %}
+            <span class="badge badge-demo">Dữ liệu mẫu</span>
+          {% endif %}
+        </td>
+        <td>{{ r.displayName }}</td>
+        <td>{{ r.branchCode or '—' }}</td>
+        <td>{{ r.shiftCode }}</td>
+        <td class="num">{{ r.totalWorkingMin }}</td>
+        <td class="num">{{ r.dayMin }}</td>
+        <td class="num">{{ r.nightMin }}</td>
+        <td class="num">{{ r.otMin }}</td>
+        <td class="num">{{ r.totalManDay }}</td>
+        <td><span class="badge badge-ok">{{ r.punchStatusFlag or '—' }}</span></td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="11" class="empty-state">Không tìm thấy dòng công phù hợp.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

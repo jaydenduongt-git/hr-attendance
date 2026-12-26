@@ -35,8 +35,19 @@
 </section>
 
 <div class="banner">
-  Lưu ý minh bạch: <strong>{{ cockpit.rawMitaPunchCount or 0 }}</strong> lượt quẹt thô từ MITACOSQL <strong>không</strong> phải là bảng công đã tính. Hiện có <strong>{{ cockpit.calculatedPayrollRows or 0 }}</strong> dòng trong <code>hr."vwDailyAttendance"</code> (bao gồm dữ liệu mẫu nếu có).
+  Lưu ý minh bạch: <strong>{{ cockpit.rawMitaPunchCount or 0 }}</strong> lượt quẹt thô từ MITACOSQL <strong>không</strong> phải là bảng công đã tính. Hiện có <strong>{{ cockpit.calculatedPayrollRows or 0 }}</strong> dòng trong <code>hr."vwDailyAttendance"</code> (mặc định các trang danh sách ẩn dữ liệu mẫu).
 </div>
+
+{% if risk_flags %}
+<h2>Phân loại cảnh báo (không tính dữ liệu mẫu)</h2>
+<div class="chip-row">
+  {% for fc in risk_flags %}
+    <a class="chip" href="/risk?flag={{ fc.punchStatusFlag | urlencode }}">
+      {{ fc.punchStatusFlag }} ({{ fc.flagCount }})
+    </a>
+  {% endfor %}
+</div>
+{% endif %}
 
 <h2>Kỳ công lương</h2>
 <div class="table-wrap">

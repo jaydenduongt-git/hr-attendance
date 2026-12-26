@@ -104,6 +104,29 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
                 "calculatedDate": "2026-12-01T17:00:00+07:00",
             }
         ]
+        fake_pager = {
+            "rows": fake_rows,
+            "total": 1488,
+            "page": 1,
+            "page_size": 100,
+            "total_pages": 15,
+            "start_idx": 1,
+            "end_idx": 100,
+            "has_prev": False,
+            "has_next": True,
+        }
+        empty_pager = {
+            "rows": [],
+            "total": 0,
+            "page": 1,
+            "page_size": 100,
+            "total_pages": 1,
+            "start_idx": 0,
+            "end_idx": 0,
+            "has_prev": False,
+            "has_next": False,
+        }
+        fake_flags = [{"punchStatusFlag": "No Punch", "flagCount": 33}]
         settings = Settings(auth_mode="dev", app_env="local", bind_host="127.0.0.1", dev_user_role="FOUNDER")
         client = self._build_client(settings)
 
@@ -111,10 +134,11 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
             patch("app.main.fetch_cockpit", return_value=fake_cockpit),
             patch("app.main.fetch_periods", return_value=[]),
             patch("app.main.fetch_heartbeats", return_value=[]),
-            patch("app.main.fetch_daily_attendance", return_value=fake_rows),
-            patch("app.main.fetch_risk_queue", return_value=[]),
+            patch("app.main.fetch_daily_attendance_page", return_value=fake_pager),
+            patch("app.main.fetch_risk_queue_page", return_value=empty_pager),
+            patch("app.main.fetch_risk_flag_counts", return_value=fake_flags),
             patch("app.main.fetch_adjustments", return_value=[]),
-            patch("app.main.fetch_directory", return_value=[]),
+            patch("app.main.fetch_directory_page", return_value=empty_pager),
             patch("app.main.get_engine", return_value=object()),
         ):
             for path in ("/", "/workhours", "/partials/workhours", "/rule-trace", "/risk", "/partials/risk", "/adjustments", "/directory"):
@@ -124,12 +148,18 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
                 self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
                 self.assertIn("script-src 'self'", resp.headers.get("Content-Security-Policy", ""))
 
-            # Verify XSS escaping and honest labels
+            # Verify XSS escaping, pagination totals, demo toggle, and honest labels
             wh = client.get("/workhours")
             self.assertNotIn("<script>alert(1)</script>", wh.text)
             self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", wh.text)
             self.assertIn("Dữ liệu mẫu", wh.text)
+            self.assertIn("1–100", wh.text)
+            self.assertIn("1488", wh.text)
+            self.assertIn("Hiện dữ liệu mẫu", wh.text)
             self.assertIn('hx-history="false"', wh.text)
+
+            risk = client.get("/risk")
+            self.assertIn("No Punch (33)", risk.text)
 
             adj = client.get("/adjustments")
             self.assertIn("Chưa có nguồn dữ liệu", adj.text)
@@ -137,6 +167,7 @@ class PortalRouteAndSecurityTests(unittest.TestCase):
             cockpit = client.get("/")
             self.assertIn("3846", cockpit.text)
             self.assertIn("không", cockpit.text)
+            self.assertIn("No Punch (33)", cockpit.text)
 
     def test_employee_rbac_denies_privileged_pages_and_fragments(self) -> None:
         settings = Settings(auth_mode="dev", app_env="local", bind_host="127.0.0.1", dev_user_role="EMPLOYEE")

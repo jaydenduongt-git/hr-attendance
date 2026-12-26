@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <h1>Danh bạ nhân sự</h1>
+  <span class="subtitle">Nguồn: <code>hr."vwEmployeeDirectory"</code> (không chứa PII nhạy cảm)</span>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Mã NV</th>
+        <th>Họ tên</th>
+        <th>Chi nhánh</th>
+        <th>Phòng ban</th>
+        <th>Chức vụ</th>
+        <th>Loại dữ liệu</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td>{{ r.employeeCode }}</td>
+        <td>{{ r.displayName }}</td>
+        <td>{{ r.branchName or r.branchCode or '—' }}</td>
+        <td>{{ r.deptName or '—' }}</td>
+        <td>{{ r.title or '—' }}</td>
+        <td>
+          {% if r.employeeCode and r.employeeCode.startswith('DEMO') %}
+            <span class="badge badge-demo">Dữ liệu mẫu</span>
+          {% else %}
+            <span class="badge badge-info">Chính thức</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="empty-state">Không tìm thấy nhân sự.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

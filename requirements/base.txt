@@ -1,0 +1,5 @@
+# Core runtime dependencies shared across hrPortal modules (PostgreSQL 18 + validation).
+SQLAlchemy==2.1.10
+psycopg2-binary==2.9.13
+pydantic==2.14.4
+python-dotenv==1.2.4

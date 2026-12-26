@@ -8,16 +8,27 @@ Unified HR Portal & Attendance/Payroll monorepo for PMK Foods.
 - `db/seed/` — Synthetic local development seed data (zero real PII).
 - `ingest/mitaco/reader.py` — 1-way read-only `MITACOSQL` → `PostgreSQL 18` punch reader (SHA-256 hash, 72h rolling replay, SQLite watermark, heartbeat).
 - `payroll/engine.py` — Pure `Decimal` `ROUND_HALF_UP` parity port of PMK's live T-SQL engine (`8caf0ac`).
-- `tests/` — Root `hrPortal` schema, naming, RBAC, reader, and golden payroll parity tests.
+- `requirements/` — Layered dependency manifests (`base.txt`, `ingest.txt`, `portal.txt`, `dev.txt`) so Cloud Run, the LAN agent, and local dev stay lean.
+- `app/` — Read-only Vietnamese-first HR Portal (`FastAPI + Jinja2 + HTMX` vendored locally, zero Node build step, `hr."vw*"` only).
+- `tests/` — Root `hrPortal` schema, naming, RBAC, reader, portal security, and golden payroll parity tests.
 - `compose.yaml` & `.env.example` — Local PostgreSQL 18 setup matching Cloud SQL PG18.
 
 ## Quick Commands
 ```bash
+# Install layered local dev dependencies (portal + tests)
+hr-attendance/.venv/bin/pip install -r requirements/dev.txt
+
+# Apply Week 3 read-only portal views & hr_portal_ro login role (idempotent)
+psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5436 -d pmk_hr_local -f db/migrations/002_portal_views.sql
+
+# Run Week 3 read-only HR Portal locally (loopback only)
+hr-attendance/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080 --reload
+
 # Legacy MSSQL attendance checks
 make -C hr-attendance check
 make -C hr-attendance dq-check
 
-# Week 1 hrPortal schema & RBAC contract tests
+# All hrPortal root tests (schema, reader, parity, portal security, live PG RBAC)
 hr-attendance/.venv/bin/python -m unittest discover -s tests -v
 
 # Start local PostgreSQL 18 (native Homebrew saves RAM on 8 GB Macs)

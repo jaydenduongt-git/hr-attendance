@@ -1,0 +1,24 @@
+{% for r in rows %}
+<tr>
+  <td>{{ r.attendanceDate }}</td>
+  <td>
+    {{ r.employeeCode }}
+    {% if r.employeeCode and r.employeeCode.startswith('DEMO') %}
+      <span class="badge badge-demo">Dữ liệu mẫu</span>
+    {% endif %}
+  </td>
+  <td>{{ r.displayName }}</td>
+  <td>{{ r.branchCode or '—' }}</td>
+  <td>{{ r.shiftCode }}</td>
+  <td class="num">{{ r.totalWorkingMin }}</td>
+  <td class="num">{{ r.dayMin }}</td>
+  <td class="num">{{ r.nightMin }}</td>
+  <td class="num">{{ r.otMin }}</td>
+  <td class="num">{{ r.totalManDay }}</td>
+  <td><span class="badge badge-ok">{{ r.punchStatusFlag or '—' }}</span></td>
+</tr>
+{% else %}
+<tr>
+  <td colspan="11" class="empty-state">Không tìm thấy dòng công phù hợp.</td>
+</tr>
+{% endfor %}

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page_title }} · PMK HR Portal</title>
+  <link rel="stylesheet" href="/static/portal.css">
+  <script src="/static/vendor/htmx.min.js" defer></script>
+</head>
+<body hx-history="false">
+  <header class="topbar">
+    <div class="brand">PMK Foods · Cổng Nhân Sự (Chỉ đọc)</div>
+    <div class="role-pill">{{ user.role_code }} · {{ user.auth_source }}</div>
+  </header>
+  <nav class="nav" aria-label="Điều hướng chính">
+    <a href="/" class="{{ 'active' if active_nav == 'cockpit' else '' }}">Điều khiển</a>
+    <a href="/workhours" class="{{ 'active' if active_nav == 'workhours' else '' }}">Giờ công</a>
+    <a href="/rule-trace" class="{{ 'active' if active_nav == 'rule_trace' else '' }}">Giải trình</a>
+    <a href="/risk" class="{{ 'active' if active_nav == 'risk' else '' }}">Cảnh báo</a>
+    <a href="/adjustments" class="{{ 'active' if active_nav == 'adjustments' else '' }}">Điều chỉnh</a>
+    <a href="/directory" class="{{ 'active' if active_nav == 'directory' else '' }}">Danh bạ</a>
+  </nav>
+  <main class="container">
+    <div class="banner banner-warn">
+      Môi trường nội bộ Tuần 3 · <strong>Chỉ đọc (hr."vw*")</strong> · Không có dữ liệu PII nhạy cảm.
+    </div>
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="footer">
+    PMK Foods HR Portal · Local PG 18 · Schema <code>hr</code> · Asia/Ho_Chi_Minh
+  </footer>
+</body>
+</html>

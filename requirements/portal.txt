@@ -1,0 +1,6 @@
+# Read-only HR Portal web service (FastAPI + Jinja2 + HTMX, zero Node build step).
+-r base.txt
+fastapi==0.168.5
+uvicorn==0.58.0
+jinja2==3.1.6
+pydantic-settings==2.16.4

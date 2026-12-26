@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <h1>Giải trình quy tắc</h1>
+  <span class="subtitle">Tóm tắt kết quả theo dòng đã tính công</span>
+</div>
+
+<div class="banner">
+  <strong>Chưa có nguồn dữ liệu</strong> chi tiết từng bước Rule Trace (dự kiến bổ sung khi chạy đồng bộ payroll PG ở Tuần 4). Dưới đây là tóm tắt trạng thái ghép cặp hiện có.
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Ngày</th>
+        <th>Mã NV</th>
+        <th>Ca</th>
+        <th class="num">Tổng phút</th>
+        <th>Ghi nhận hệ thống</th>
+        <th>Nguồn</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td>{{ r.attendanceDate }}</td>
+        <td>{{ r.employeeCode }}</td>
+        <td>{{ r.shiftCode }}</td>
+        <td class="num">{{ r.totalWorkingMin }}</td>
+        <td>{{ r.punchStatusFlag or '—' }}</td>
+        <td>
+          {% if r.employeeCode and r.employeeCode.startswith('DEMO') %}
+            <span class="badge badge-demo">Dữ liệu mẫu</span>
+          {% else %}
+            <span class="badge badge-info">PAYROLL</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="empty-state">Chưa có nguồn dữ liệu.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

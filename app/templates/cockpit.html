@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <h1>Bảng điều khiển</h1>
+  <span class="subtitle">Tách biệt rõ dữ liệu chấm công thô MITA và dòng đã tính công</span>
+</div>
+
+<section class="grid">
+  <div class="card">
+    <div class="metric-label">Chi nhánh hoạt động</div>
+    <div class="metric-value">{{ cockpit.branchCount or 0 }}</div>
+    <div class="metric-note">CN1–CN4</div>
+  </div>
+  <div class="card">
+    <div class="metric-label">Nhân sự hiển thị</div>
+    <div class="metric-value">{{ cockpit.activeEmployeeCount or 0 }}</div>
+    <div class="metric-note">
+      {% if (cockpit.syntheticEmployeeCount or 0) > 0 %}
+        <span class="badge badge-demo">Dữ liệu mẫu: {{ cockpit.syntheticEmployeeCount }}</span>
+      {% else %}
+        Chính thức
+      {% endif %}
+    </div>
+  </div>
+  <div class="card">
+    <div class="metric-label">Bản ghi chấm công thô (MITA)</div>
+    <div class="metric-value">{{ cockpit.rawMitaPunchCount or 0 }}</div>
+    <div class="metric-note">Chưa tính công tự động · Mẫu: {{ cockpit.syntheticPunchCount or 0 }}</div>
+  </div>
+  <div class="card">
+    <div class="metric-label">Dòng đã tính công (Final)</div>
+    <div class="metric-value">{{ cockpit.calculatedPayrollRows or 0 }}</div>
+    <div class="metric-note">Cảnh báo: {{ cockpit.flaggedRiskCount or 0 }} · Kỳ mở: {{ cockpit.openPeriodCount or 0 }}</div>
+  </div>
+</section>
+
+<div class="banner">
+  Lưu ý minh bạch: <strong>{{ cockpit.rawMitaPunchCount or 0 }}</strong> lượt quẹt thô từ MITACOSQL <strong>không</strong> phải là bảng công đã tính. Hiện chỉ có <strong>{{ cockpit.calculatedPayrollRows or 0 }}</strong> dòng trong <code>hr."vwDailyAttendance"</code> (Dữ liệu mẫu).
+</div>
+
+<h2>Kỳ công lương</h2>
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Kỳ tháng</th>
+        <th>Trạng thái</th>
+        <th class="num">Phiên bản khóa</th>
+        <th>Người duyệt</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in periods %}
+      <tr>
+        <td>{{ p.periodMonth }}</td>
+        <td><span class="badge badge-info">{{ p.periodStatus }}</span></td>
+        <td class="num">{{ p.lockVersion }}</td>
+        <td>{{ p.verifiedBy or '—' }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="empty-state">Chưa có kỳ công nào.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<h2>Tín hiệu đồng bộ MITA (Heartbeat)</h2>
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Agent</th>
+        <th>Trạng thái</th>
+        <th class="num">Số dòng đẩy</th>
+        <th>Thời điểm báo</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for h in heartbeats %}
+      <tr>
+        <td>{{ h.agentName }}</td>
+        <td><span class="badge badge-ok">{{ h.status }}</span></td>
+        <td class="num">{{ h.pushedCount }}</td>
+        <td>{{ h.reportedDate }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="empty-state">Chưa có nguồn dữ liệu heartbeat.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/filters.html" import multi_select, date_period_filters %}
 {% block content %}
 <div class="page-header">
   <h1>Cần kiểm tra (Bảo vệ gian lận)</h1>
@@ -13,9 +14,9 @@
 
 {% if tier_counts %}
 <div class="chip-row" aria-label="Lọc nhanh theo mức độ">
-  <a class="chip {{ 'active' if not tier and not rclass else '' }}" href="/fraud">Tất cả</a>
+  <a class="chip {{ 'active' if not selected_tiers and not selected_classes else '' }}" href="/fraud">Tất cả</a>
   {% for tc in tier_counts %}
-    <a class="chip {{ 'active' if tier == tc.riskTier and rclass == tc.riskClass else '' }}"
+    <a class="chip {{ 'active' if tc.riskTier in selected_tiers and tc.riskClass in selected_classes else '' }}"
        href="/fraud?tier={{ tc.riskTier | urlencode }}&rclass={{ tc.riskClass | urlencode }}">
       {{ tc.riskTier }} · {{ tc.riskClass }} ({{ tc.rowCount }})
     </a>
@@ -29,35 +30,13 @@
       hx-get="/partials/fraud"
       hx-target="#fraud-panel"
       hx-trigger="change, keyup delay:250ms from:input[type='search']">
-  <select name="branch" aria-label="Chi nhánh">
-    <option value="">Tất cả chi nhánh</option>
-    <option value="CN1" {{ 'selected' if branch == 'CN1' else '' }}>CN1</option>
-    <option value="CN2" {{ 'selected' if branch == 'CN2' else '' }}>CN2</option>
-    <option value="CN3" {{ 'selected' if branch == 'CN3' else '' }}>CN3</option>
-    <option value="CN4" {{ 'selected' if branch == 'CN4' else '' }}>CN4</option>
-  </select>
-  <select name="tier" aria-label="Mức độ">
-    <option value="">Tất cả mức</option>
-    <option value="HIGH" {{ 'selected' if tier == 'HIGH' else '' }}>HIGH</option>
-    <option value="MED" {{ 'selected' if tier == 'MED' else '' }}>MED</option>
-    <option value="LOW" {{ 'selected' if tier == 'LOW' else '' }}>LOW</option>
-  </select>
-  <select name="rclass" aria-label="Phân loại">
-    <option value="">Tất cả loại</option>
-    <option value="FRAUD_REVIEW" {{ 'selected' if rclass == 'FRAUD_REVIEW' else '' }}>FRAUD_REVIEW</option>
-    <option value="POLICY_REVIEW" {{ 'selected' if rclass == 'POLICY_REVIEW' else '' }}>POLICY_REVIEW</option>
-    <option value="ERROR" {{ 'selected' if rclass == 'ERROR' else '' }}>ERROR</option>
-  </select>
-  <select name="signal" aria-label="Tín hiệu">
-    <option value="">Tất cả tín hiệu</option>
-    <option value="DEVICE_VELOCITY" {{ 'selected' if signal == 'DEVICE_VELOCITY' else '' }}>DEVICE_VELOCITY (+35)</option>
-    <option value="TX_PUNCH_PADDING" {{ 'selected' if signal == 'TX_PUNCH_PADDING' else '' }}>TX_PUNCH_PADDING (+30)</option>
-    <option value="FIXED10H_THIN" {{ 'selected' if signal == 'FIXED10H_THIN' else '' }}>FIXED10H_THIN (+30)</option>
-    <option value="CO_PUNCH_PAIR" {{ 'selected' if signal == 'CO_PUNCH_PAIR' else '' }}>CO_PUNCH_PAIR (+20)</option>
-    <option value="BR002_EXCESS_OR_MISSING" {{ 'selected' if signal == 'BR002_EXCESS_OR_MISSING' else '' }}>BR002_EXCESS_OR_MISSING (+20)</option>
-    <option value="DEBOUNCE_EDGE" {{ 'selected' if signal == 'DEBOUNCE_EDGE' else '' }}>DEBOUNCE_EDGE (+15)</option>
-  </select>
+  {{ multi_select('branch', 'Chi nhánh', all_branches, selected_branches) }}
+  {{ multi_select('tier', 'Mức độ', all_tiers, selected_tiers) }}
+  {{ multi_select('rclass', 'Phân loại', all_classes, selected_classes) }}
+  {{ multi_select('signal', 'Tín hiệu', all_signals, selected_signals) }}
+  {{ date_period_filters(start_date, end_date, all_years, selected_years, all_months, selected_months) }}
   <input type="search" name="q" value="{{ q }}" placeholder="Tìm mã NV hoặc tên..." aria-label="Tìm nhân sự">
+  <button class="btn" type="submit">Áp dụng</button>
   <a class="btn" href="/fraud">Xóa lọc</a>
 </form>
 

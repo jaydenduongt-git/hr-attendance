@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% from "partials/filters.html" import multi_select, date_period_filters %}
 {% block content %}
 <div class="page-header">
   <h1>Giờ công hàng ngày</h1>
-  <span class="subtitle">Nguồn: <code>hr."vwDailyAttendance"</code> · Mặc định ẩn dữ liệu mẫu</span>
+  <span class="subtitle">Nguồn: <code>hr."vwDailyAttendance"</code> · Chọn nhiều chi nhánh, tháng, năm hoặc khoảng ngày</span>
 </div>
 
 <form class="filter-bar"
@@ -11,19 +12,14 @@
       hx-get="/partials/workhours"
       hx-target="#workhours-panel"
       hx-trigger="change, keyup delay:250ms from:input[type='search']">
-  <select name="branch" aria-label="Chi nhánh">
-    <option value="">Tất cả chi nhánh</option>
-    <option value="CN1" {{ 'selected' if branch == 'CN1' else '' }}>CN1</option>
-    <option value="CN2" {{ 'selected' if branch == 'CN2' else '' }}>CN2</option>
-    <option value="CN3" {{ 'selected' if branch == 'CN3' else '' }}>CN3</option>
-    <option value="CN4" {{ 'selected' if branch == 'CN4' else '' }}>CN4</option>
-  </select>
-  <input type="date" name="date" value="{{ date }}" aria-label="Ngày công">
+  {{ multi_select('branch', 'Chi nhánh', all_branches, selected_branches) }}
+  {{ date_period_filters(start_date, end_date, all_years, selected_years, all_months, selected_months) }}
   <input type="search" name="q" value="{{ q }}" placeholder="Tìm mã NV hoặc tên..." aria-label="Tìm nhân sự">
   <label class="toggle-label">
     <input type="checkbox" name="include_demo" value="true" {{ 'checked' if include_demo else '' }}>
     Hiện dữ liệu mẫu
   </label>
+  <button class="btn" type="submit">Áp dụng</button>
   <a class="btn" href="/workhours">Xóa lọc</a>
 </form>
 

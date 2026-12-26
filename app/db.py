@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import math
+from collections.abc import Sequence
 from functools import lru_cache
 from typing import Any
 
@@ -14,6 +15,9 @@ from app.config import get_settings
 
 DEFAULT_PAGE_SIZE = 100
 MAX_PAGE_SIZE = 200
+ALL_BRANCHES: tuple[str, ...] = ("CN1", "CN2", "CN3", "CN4")
+ALL_YEARS: tuple[int, ...] = (2025, 2026, 2027)
+ALL_MONTHS: tuple[int, ...] = tuple(range(1, 13))
 
 
 @lru_cache(maxsize=1)
@@ -69,6 +73,34 @@ def _parse_iso_date(raw_date: str) -> datetime.date | None:
         return datetime.date.fromisoformat(cleaned)
     except ValueError:
         return None
+
+
+def _clean_str_list(values: Sequence[str] | None, *, upper: bool = False, max_len: int = 50) -> list[str]:
+    if not values:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in values:
+        v = str(raw).strip()[:max_len]
+        if upper:
+            v = v.upper()
+        if v and v not in seen:
+            seen.add(v)
+            out.append(v)
+    return out
+
+
+def _clean_int_list(values: Sequence[int] | None, *, min_val: int, max_val: int) -> list[int]:
+    if not values:
+        return []
+    out: list[int] = []
+    seen: set[int] = set()
+    for raw in values:
+        iv = int(raw)
+        if min_val <= iv <= max_val and iv not in seen:
+            seen.add(iv)
+            out.append(iv)
+    return out
 
 
 def fetch_cockpit(engine: Engine) -> dict[str, Any]:
@@ -135,33 +167,73 @@ def fetch_heartbeats(engine: Engine, limit: int = 10) -> list[dict[str, Any]]:
         return [dict(r) for r in conn.execute(sql, {"limit": safe_limit}).mappings().all()]
 
 
+def _build_date_clauses(
+    *,
+    col: str,
+    start_date: str,
+    end_date: str,
+    years: Sequence[int] | None,
+    months: Sequence[int] | None,
+    params: dict[str, Any],
+) -> list[str]:
+    clauses: list[str] = []
+    parsed_start = _parse_iso_date(start_date)
+    parsed_end = _parse_iso_date(end_date)
+    if parsed_start is not None:
+        clauses.append(f'{col} >= :start_date')
+        params["start_date"] = parsed_start
+    if parsed_end is not None:
+        clauses.append(f'{col} <= :end_date')
+        params["end_date"] = parsed_end
+
+    clean_years = _clean_int_list(years, min_val=2020, max_val=2100)
+    if clean_years:
+        clauses.append(f'EXTRACT(YEAR FROM {col})::INTEGER = ANY(:years)')
+        params["years"] = clean_years
+
+    clean_months = _clean_int_list(months, min_val=1, max_val=12)
+    if clean_months:
+        clauses.append(f'EXTRACT(MONTH FROM {col})::INTEGER = ANY(:months)')
+        params["months"] = clean_months
+
+    return clauses
+
+
 def fetch_daily_attendance_page(
     engine: Engine,
-    branch_code: str = "",
+    branches: Sequence[str] | None = None,
     search: str = "",
-    attendance_date: str = "",
+    start_date: str = "",
+    end_date: str = "",
+    years: Sequence[int] | None = None,
+    months: Sequence[int] | None = None,
     include_demo: bool = False,
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
 ) -> dict[str, Any]:
     safe_page, safe_size = _normalize_pagination(page, page_size)
-    cleaned_branch = branch_code.strip().upper()[:20]
+    clean_branches = _clean_str_list(branches, upper=True, max_len=20)
     cleaned_search = search.strip()[:50]
-    parsed_date = _parse_iso_date(attendance_date)
 
-    where_clause = """
-        WHERE (:include_demo = TRUE OR "employeeCode" NOT LIKE 'DEMO%')
-          AND (:branch = '' OR "branchCode" = :branch)
-          AND (:search = '' OR "employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)
-          AND (:att_date IS NULL OR "attendanceDate" = :att_date)
-    """
-    params: dict[str, Any] = {
-        "include_demo": bool(include_demo),
-        "branch": cleaned_branch,
-        "search": cleaned_search,
-        "pattern": f"%{cleaned_search}%",
-        "att_date": parsed_date,
-    }
+    clauses = ['(:include_demo = TRUE OR "employeeCode" NOT LIKE \'DEMO%\')']
+    params: dict[str, Any] = {"include_demo": bool(include_demo)}
+    if clean_branches:
+        clauses.append('"branchCode" = ANY(:branches)')
+        params["branches"] = clean_branches
+    if cleaned_search:
+        clauses.append('("employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)')
+        params["pattern"] = f"%{cleaned_search}%"
+    clauses.extend(
+        _build_date_clauses(
+            col='"attendanceDate"',
+            start_date=start_date,
+            end_date=end_date,
+            years=years,
+            months=months,
+            params=params,
+        )
+    )
+    where_clause = "WHERE " + " AND ".join(clauses)
 
     count_sql = text(f'SELECT COUNT(*)::INTEGER FROM hr."vwDailyAttendance" {where_clause}')
     with engine.connect() as conn:
@@ -226,35 +298,44 @@ def fetch_risk_flag_counts(
 
 def fetch_risk_queue_page(
     engine: Engine,
-    branch_code: str = "",
-    flag: str = "",
+    branches: Sequence[str] | None = None,
+    flags: Sequence[str] | None = None,
     search: str = "",
-    attendance_date: str = "",
+    start_date: str = "",
+    end_date: str = "",
+    years: Sequence[int] | None = None,
+    months: Sequence[int] | None = None,
     include_demo: bool = False,
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
 ) -> dict[str, Any]:
     safe_page, safe_size = _normalize_pagination(page, page_size)
-    cleaned_branch = branch_code.strip().upper()[:20]
-    cleaned_flag = flag.strip()[:50]
+    clean_branches = _clean_str_list(branches, upper=True, max_len=20)
+    clean_flags = _clean_str_list(flags, upper=False, max_len=50)
     cleaned_search = search.strip()[:50]
-    parsed_date = _parse_iso_date(attendance_date)
 
-    where_clause = """
-        WHERE (:include_demo = TRUE OR "dataKind" <> 'DEMO')
-          AND (:branch = '' OR "branchCode" = :branch)
-          AND (:flag = '' OR "punchStatusFlag" = :flag)
-          AND (:search = '' OR "employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)
-          AND (:att_date IS NULL OR "attendanceDate" = :att_date)
-    """
-    params: dict[str, Any] = {
-        "include_demo": bool(include_demo),
-        "branch": cleaned_branch,
-        "flag": cleaned_flag,
-        "search": cleaned_search,
-        "pattern": f"%{cleaned_search}%",
-        "att_date": parsed_date,
-    }
+    clauses = ['(:include_demo = TRUE OR "dataKind" <> \'DEMO\')']
+    params: dict[str, Any] = {"include_demo": bool(include_demo)}
+    if clean_branches:
+        clauses.append('"branchCode" = ANY(:branches)')
+        params["branches"] = clean_branches
+    if clean_flags:
+        clauses.append('"punchStatusFlag" = ANY(:flags)')
+        params["flags"] = clean_flags
+    if cleaned_search:
+        clauses.append('("employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)')
+        params["pattern"] = f"%{cleaned_search}%"
+    clauses.extend(
+        _build_date_clauses(
+            col='"attendanceDate"',
+            start_date=start_date,
+            end_date=end_date,
+            years=years,
+            months=months,
+            params=params,
+        )
+    )
+    where_clause = "WHERE " + " AND ".join(clauses)
 
     count_sql = text(f'SELECT COUNT(*)::INTEGER FROM hr."vwRiskQueue" {where_clause}')
     with engine.connect() as conn:
@@ -314,27 +395,25 @@ def fetch_adjustments(engine: Engine, limit: int = 100) -> list[dict[str, Any]]:
 
 def fetch_directory_page(
     engine: Engine,
-    branch_code: str = "",
+    branches: Sequence[str] | None = None,
     search: str = "",
     include_demo: bool = False,
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
 ) -> dict[str, Any]:
     safe_page, safe_size = _normalize_pagination(page, page_size)
-    cleaned_branch = branch_code.strip().upper()[:20]
+    clean_branches = _clean_str_list(branches, upper=True, max_len=20)
     cleaned_search = search.strip()[:50]
 
-    where_clause = """
-        WHERE (:include_demo = TRUE OR "employeeCode" NOT LIKE 'DEMO%')
-          AND (:branch = '' OR "branchCode" = :branch)
-          AND (:search = '' OR "employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)
-    """
-    params: dict[str, Any] = {
-        "include_demo": bool(include_demo),
-        "branch": cleaned_branch,
-        "search": cleaned_search,
-        "pattern": f"%{cleaned_search}%",
-    }
+    clauses = ['(:include_demo = TRUE OR "employeeCode" NOT LIKE \'DEMO%\')']
+    params: dict[str, Any] = {"include_demo": bool(include_demo)}
+    if clean_branches:
+        clauses.append('"branchCode" = ANY(:branches)')
+        params["branches"] = clean_branches
+    if cleaned_search:
+        clauses.append('("employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)')
+        params["pattern"] = f"%{cleaned_search}%"
+    where_clause = "WHERE " + " AND ".join(clauses)
 
     count_sql = text(f'SELECT COUNT(*)::INTEGER FROM hr."vwEmployeeDirectory" {where_clause}')
     with engine.connect() as conn:
@@ -398,27 +477,25 @@ def fetch_branch_summary(engine: Engine) -> list[dict[str, Any]]:
 
 def fetch_employee_summary_page(
     engine: Engine,
-    branch_code: str = "",
+    branches: Sequence[str] | None = None,
     search: str = "",
     include_demo: bool = False,
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
 ) -> dict[str, Any]:
     safe_page, safe_size = _normalize_pagination(page, page_size)
-    cleaned_branch = branch_code.strip().upper()[:20]
+    clean_branches = _clean_str_list(branches, upper=True, max_len=20)
     cleaned_search = search.strip()[:50]
 
-    where_clause = """
-        WHERE (:include_demo = TRUE OR "dataKind" <> 'DEMO')
-          AND (:branch = '' OR "branchCode" = :branch)
-          AND (:search = '' OR "employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)
-    """
-    params: dict[str, Any] = {
-        "include_demo": bool(include_demo),
-        "branch": cleaned_branch,
-        "search": cleaned_search,
-        "pattern": f"%{cleaned_search}%",
-    }
+    clauses = ['(:include_demo = TRUE OR "dataKind" <> \'DEMO\')']
+    params: dict[str, Any] = {"include_demo": bool(include_demo)}
+    if clean_branches:
+        clauses.append('"branchCode" = ANY(:branches)')
+        params["branches"] = clean_branches
+    if cleaned_search:
+        clauses.append('("employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)')
+        params["pattern"] = f"%{cleaned_search}%"
+    where_clause = "WHERE " + " AND ".join(clauses)
 
     count_sql = text(f'SELECT COUNT(*)::INTEGER FROM hr."vwEmployeeSummary" {where_clause}')
     with engine.connect() as conn:
@@ -481,37 +558,57 @@ def fetch_fraud_tier_counts(engine: Engine) -> list[dict[str, Any]]:
 
 def fetch_fraud_signals_page(
     engine: Engine,
-    branch_code: str = "",
-    risk_tier: str = "",
-    risk_class: str = "",
-    signal: str = "",
+    branches: Sequence[str] | None = None,
+    tiers: Sequence[str] | None = None,
+    rclasses: Sequence[str] | None = None,
+    signals: Sequence[str] | None = None,
     search: str = "",
+    start_date: str = "",
+    end_date: str = "",
+    years: Sequence[int] | None = None,
+    months: Sequence[int] | None = None,
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
 ) -> dict[str, Any]:
     safe_page, safe_size = _normalize_pagination(page, page_size)
-    cleaned_branch = branch_code.strip().upper()[:20]
-    cleaned_tier = risk_tier.strip().upper()[:10]
-    cleaned_class = risk_class.strip().upper()[:20]
-    cleaned_signal = signal.strip().upper()[:40]
+    clean_branches = _clean_str_list(branches, upper=True, max_len=20)
+    clean_tiers = _clean_str_list(tiers, upper=True, max_len=10)
+    clean_classes = _clean_str_list(rclasses, upper=True, max_len=20)
+    clean_signals = _clean_str_list(signals, upper=True, max_len=40)
     cleaned_search = search.strip()[:50]
 
-    where_clause = """
-        WHERE (:branch = '' OR "branchCode" = :branch)
-          AND (:tier = '' OR "riskTier" = :tier)
-          AND (:rclass = '' OR "riskClass" = :rclass)
-          AND (:signal = '' OR "signalCodes" ILIKE :signal_pattern)
-          AND (:search = '' OR "employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)
-    """
-    params: dict[str, Any] = {
-        "branch": cleaned_branch,
-        "tier": cleaned_tier,
-        "rclass": cleaned_class,
-        "signal": cleaned_signal,
-        "signal_pattern": f"%{cleaned_signal}%",
-        "search": cleaned_search,
-        "pattern": f"%{cleaned_search}%",
-    }
+    clauses: list[str] = ["1 = 1"]
+    params: dict[str, Any] = {}
+    if clean_branches:
+        clauses.append('"branchCode" = ANY(:branches)')
+        params["branches"] = clean_branches
+    if clean_tiers:
+        clauses.append('"riskTier" = ANY(:tiers)')
+        params["tiers"] = clean_tiers
+    if clean_classes:
+        clauses.append('"riskClass" = ANY(:rclasses)')
+        params["rclasses"] = clean_classes
+    if clean_signals:
+        sig_or = []
+        for idx, sig in enumerate(clean_signals):
+            pname = f"sig_{idx}"
+            sig_or.append(f'"signalCodes" ILIKE :{pname}')
+            params[pname] = f"%{sig}%"
+        clauses.append("(" + " OR ".join(sig_or) + ")")
+    if cleaned_search:
+        clauses.append('("employeeCode" ILIKE :pattern OR "displayName" ILIKE :pattern)')
+        params["pattern"] = f"%{cleaned_search}%"
+    clauses.extend(
+        _build_date_clauses(
+            col='"attendanceDate"',
+            start_date=start_date,
+            end_date=end_date,
+            years=years,
+            months=months,
+            params=params,
+        )
+    )
+    where_clause = "WHERE " + " AND ".join(clauses)
 
     count_sql = text(f'SELECT COUNT(*)::INTEGER FROM hr."vwFraudSignals" {where_clause}')
     with engine.connect() as conn:

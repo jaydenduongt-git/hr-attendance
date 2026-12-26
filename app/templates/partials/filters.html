@@ -1,0 +1,38 @@
+{% macro multi_select(name, label, options, selected) %}
+<details class="multi-dd">
+  <summary>
+    {{ label }}{% if selected %} ({{ selected | length }}){% else %}: Tất cả{% endif %} ▾
+  </summary>
+  <div class="multi-dd-menu" role="group" aria-label="{{ label }}">
+    {% for opt in options %}
+      {% if opt is mapping %}
+        {% set val = opt.value | string %}
+        {% set text = opt.label %}
+      {% elif opt is sequence and opt is not string %}
+        {% set val = opt[0] | string %}
+        {% set text = opt[1] %}
+      {% else %}
+        {% set val = opt | string %}
+        {% set text = opt | string %}
+      {% endif %}
+      <label class="multi-dd-item">
+        <input type="checkbox" name="{{ name }}" value="{{ val }}" {{ 'checked' if val in selected else '' }}>
+        <span>{{ text }}</span>
+      </label>
+    {% endfor %}
+  </div>
+</details>
+{% endmacro %}
+
+{% macro date_period_filters(start_date, end_date, all_years, selected_years, all_months, selected_months) %}
+<div class="date-pair">
+  <label>Từ <input type="date" name="start_date" value="{{ start_date }}" aria-label="Từ ngày"></label>
+  <label>Đến <input type="date" name="end_date" value="{{ end_date }}" aria-label="Đến ngày"></label>
+</div>
+{{ multi_select('year', 'Năm', all_years, selected_years) }}
+{% set month_opts = [] %}
+{% for m in all_months %}
+  {% set _ = month_opts.append({'value': m | string, 'label': 'Tháng ' ~ m}) %}
+{% endfor %}
+{{ multi_select('month', 'Tháng', month_opts, selected_months) }}
+{% endmacro %}

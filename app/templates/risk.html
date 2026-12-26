@@ -1,15 +1,16 @@
 {% extends "base.html" %}
+{% from "partials/filters.html" import multi_select, date_period_filters %}
 {% block content %}
 <div class="page-header">
   <h1>Cảnh báo bất thường</h1>
-  <span class="subtitle">Nguồn: <code>hr."vwRiskQueue"</code> · Mặc định ẩn dữ liệu mẫu</span>
+  <span class="subtitle">Nguồn: <code>hr."vwRiskQueue"</code> · Hỗ trợ chọn nhiều cờ, chi nhánh, tháng, năm, khoảng ngày</span>
 </div>
 
 {% if flag_counts %}
 <div class="chip-row" aria-label="Lọc nhanh theo cờ cảnh báo">
-  <a class="chip {{ 'active' if not flag else '' }}" href="/risk">Tất cả</a>
+  <a class="chip {{ 'active' if not selected_flags else '' }}" href="/risk">Tất cả</a>
   {% for fc in flag_counts %}
-    <a class="chip {{ 'active' if flag == fc.punchStatusFlag else '' }}"
+    <a class="chip {{ 'active' if fc.punchStatusFlag in selected_flags else '' }}"
        href="/risk?flag={{ fc.punchStatusFlag | urlencode }}{% if include_demo %}&include_demo=true{% endif %}">
       {{ fc.punchStatusFlag }} ({{ fc.flagCount }})
     </a>
@@ -17,33 +18,26 @@
 </div>
 {% endif %}
 
+{% set flag_opts = [] %}
+{% for fc in flag_counts %}
+  {% set _ = flag_opts.append({'value': fc.punchStatusFlag, 'label': fc.punchStatusFlag ~ ' (' ~ fc.flagCount ~ ')'}) %}
+{% endfor %}
+
 <form class="filter-bar"
       method="get"
       action="/risk"
       hx-get="/partials/risk"
       hx-target="#risk-panel"
       hx-trigger="change, keyup delay:250ms from:input[type='search']">
-  <select name="branch" aria-label="Chi nhánh">
-    <option value="">Tất cả chi nhánh</option>
-    <option value="CN1" {{ 'selected' if branch == 'CN1' else '' }}>CN1</option>
-    <option value="CN2" {{ 'selected' if branch == 'CN2' else '' }}>CN2</option>
-    <option value="CN3" {{ 'selected' if branch == 'CN3' else '' }}>CN3</option>
-    <option value="CN4" {{ 'selected' if branch == 'CN4' else '' }}>CN4</option>
-  </select>
-  <select name="flag" aria-label="Lý do cảnh báo">
-    <option value="">Tất cả cờ</option>
-    {% for fc in flag_counts %}
-      <option value="{{ fc.punchStatusFlag }}" {{ 'selected' if flag == fc.punchStatusFlag else '' }}>
-        {{ fc.punchStatusFlag }} ({{ fc.flagCount }})
-      </option>
-    {% endfor %}
-  </select>
-  <input type="date" name="date" value="{{ date }}" aria-label="Ngày công">
+  {{ multi_select('branch', 'Chi nhánh', all_branches, selected_branches) }}
+  {{ multi_select('flag', 'Cờ cảnh báo', flag_opts, selected_flags) }}
+  {{ date_period_filters(start_date, end_date, all_years, selected_years, all_months, selected_months) }}
   <input type="search" name="q" value="{{ q }}" placeholder="Tìm mã NV hoặc tên..." aria-label="Tìm nhân sự">
   <label class="toggle-label">
     <input type="checkbox" name="include_demo" value="true" {{ 'checked' if include_demo else '' }}>
     Hiện dữ liệu mẫu
   </label>
+  <button class="btn" type="submit">Áp dụng</button>
   <a class="btn" href="/risk">Xóa lọc</a>
 </form>
 

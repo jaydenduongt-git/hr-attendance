@@ -1,5 +1,5 @@
 PYTHON ?= $(shell test -x .venv/bin/python && echo .venv/bin/python || echo python3)
-RUFF ?= $(shell command -v ruff 2>/dev/null || echo ../data-platform/ingestion/pmk_dw_preprod/.venv/bin/ruff)
+RUFF ?= $(shell command -v ruff 2>/dev/null || echo ../../data-platform/ingestion/pmk_dw_preprod/.venv/bin/ruff)
 
 .PHONY: lint test check dq-check sync-skills pic-extract drive-extract daily-morning daily-evening daily export-november local-pic-extract local-daily local-report local-discrepancy
 

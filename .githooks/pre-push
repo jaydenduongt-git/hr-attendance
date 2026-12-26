@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-echo "[hr-attendance pre-push] Running make check..."
-make check
+echo "[hrPortal pre-push] Running make -C hr-attendance check..."
+make -C hr-attendance check
